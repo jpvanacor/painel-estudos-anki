@@ -138,6 +138,18 @@ def card_articles(front_html: str) -> list[Range]:
     return parse_articles(lead.group(1)) if lead else []
 
 
+def article_count(ranges: list[Range]) -> int:
+    """How many articles the ranges cover, each counted once: [(155, 160), (158, 170)] -> 16."""
+    total, last = 0, None
+    for lo, hi in sorted(ranges):
+        if last is not None and lo <= last:
+            lo = last + 1
+        if hi >= lo:
+            total += hi - lo + 1
+        last = hi if last is None else max(last, hi)
+    return total
+
+
 def overlaps(a: list[Range], b: list[Range]) -> bool:
     return any(lo1 <= hi2 and lo2 <= hi1 for lo1, hi1 in a for lo2, hi2 in b)
 

@@ -517,6 +517,14 @@
       ],
     ],
     [
+      "Leitura antes das questões",
+      [
+        ["Espaço", "pausa e continua o cronômetro"],
+        ["Enter", "começa as questões"],
+        ["Esc", "volta sem começar"],
+      ],
+    ],
+    [
       "Roleta",
       [
         ["Espaço", "gira"],
@@ -599,6 +607,7 @@
 
   async function go(view, args = {}) {
     if (!VIEWS[view]) view = "home";
+    stopReading();
     stopSpin();
     closeAllOverlays();
     S.view = view;
@@ -615,7 +624,7 @@
 
   function rerender() {
     if (S.view === "study") return api("current").then(showStudy).catch(() => {});
-    if (S.view === "done") return;
+    if (S.view === "done" || S.view === "leitura") return; // the reading countdown keeps running
     if (S.view === "roleta") {
       if (WHEEL.spin || overlays.length) return;
       return api("roleta")
@@ -691,6 +700,12 @@
       notes.push(`Faltam ${plural(round(left), "cartão", "cartões")}, ${aboutMinutes(Math.max(1, round((left * g.avg_secs) / 60)))} no seu ritmo.`);
     else notes.push(`Faltam ${plural(Math.ceil(left), "minuto", "minutos")}.`);
     if (g.streak > 0) notes.push(`${plural(g.streak, "dia seguido", "dias seguidos")} batendo a meta.`);
+    if (g.mode === "average")
+      notes.push(
+        g.fallback
+          ? `Meta fixa por enquanto: a média começa com 3 dias de estudo nas últimas duas semanas (agora, ${g.avg_days}).`
+          : `Meta pela sua média: ${plural(g.avg_days, "dia estudado", "dias estudados")} nas últimas duas semanas.`
+      );
 
     const plan = d.plan;
     const planHtml = plan.length
@@ -1077,17 +1092,154 @@
       showStudy(await api("start", did ? { did } : {}));
     });
 
-  // The cards of a Roleta topic, in a session of their own.
+  // The cards of a Roleta topic, in a session of their own, after the time to read its articles.
   const studyTopic = (tid) =>
     guarded(async () => {
       const from = S.view === "roleta" ? "roleta" : "home";
-      const res = await api("study_topic", { tid });
+      const r = await api("topic_reading", { tid });
       closeAllOverlays();
       stopSpin();
-      S.enter = true;
-      S.returnTo = from;
-      showStudy(res);
+      if (!r.on) return beginTopic(tid, from);
+      showReading(r, from);
     });
+
+  async function beginTopic(tid, from) {
+    stopReading();
+    const res = await api("study_topic", { tid });
+    S.enter = true;
+    S.returnTo = from;
+    showStudy(res);
+  }
+
+  // ---------------------------------------------------------------- leitura
+  // Before a topic's questions: a countdown to read its articles, so many minutes per article
+  // cited in the topic's name (Ajustes, Leitura dos artigos). Space pauses, Enter starts the
+  // questions, Esc goes back.
+  const clock = (ms) => {
+    const secs = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const ss = String(secs % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+  };
+  const fmtMin = (n) => String(n).replace(".", ",");
+
+  function showReading(r, from) {
+    stopReading();
+    S.view = "leitura";
+    S.card = null;
+    const total = r.minutes * 60000;
+    const basis = r.articles
+      ? `${plural(r.articles, "artigo", "artigos")} × ${fmtMin(r.per_article)} min${r.capped ? `, limitado a ${r.minutes} min` : ""}`
+      : `${r.minutes} min: o nome do tópico não cita artigos`;
+    S.reading = { r, from, basis, total, left: total, end: Date.now() + total, paused: false, done: false, timer: null };
+    const arts = r.articles ? `${cap(r.arts_text)}${r.law_label ? ` · ${r.law_label}` : ""}` : "";
+    const start = r.cards ? (r.cards === 1 ? "Começar a questão" : `Começar as ${r.cards} questões`) : "Começar as questões";
+    const app = appEl();
+    app.className = "app focus";
+    app.innerHTML = `<div class="study reading">
+      <header class="study-top">
+        <button class="btn quiet" data-act="read-back" title="Esc">Voltar</button>
+        <div class="study-deck">${esc(r.path)}</div>
+        ${soundButton()}
+      </header>
+      <div class="study-body"><div class="study-col reading-col">
+        <p class="kicker">Leitura antes das questões</p>
+        <h1 class="read-topic">${esc(r.title)}</h1>
+        ${arts ? `<p class="read-arts">${esc(arts)}</p>` : ""}
+        <div class="read-clock"><span class="num" id="read-time" role="timer" aria-live="off">${clock(total)}</span></div>
+        <div class="read-track" aria-hidden="true"><i id="read-fill"></i></div>
+        <p class="read-basis muted" id="read-basis">${esc(basis)}</p>
+        ${r.note ? `<div class="read-note"><span class="kicker">Anotação</span><p>${esc(r.note)}</p></div>` : ""}
+      </div></div>
+      <footer class="study-bar reading-bar">
+        <button class="btn" data-act="read-minus" id="read-minus" title="Tira 5 minutos">−5 min</button>
+        <button class="btn" data-act="read-pause" id="read-pause" title="Espaço">Pausar</button>
+        <button class="btn" data-act="read-plus" title="Soma 5 minutos">+5 min</button>
+        <button class="btn primary" data-act="read-start" title="Enter">${start}</button>
+      </footer>
+    </div>`;
+    S.reading.timer = setInterval(tickReading, 250);
+    tickReading();
+    const main = app.querySelector(".read-topic");
+    if (main) animate(main, "rise");
+  }
+
+  function tickReading() {
+    const rd = S.reading;
+    if (!rd) return;
+    const left = rd.paused ? rd.left : rd.end - Date.now();
+    const time = document.getElementById("read-time");
+    const fill = document.getElementById("read-fill");
+    if (!time) return stopReading();
+    time.textContent = clock(left);
+    if (fill) fill.style.width = `${Math.min(100, Math.max(0, (1 - left / rd.total) * 100))}%`;
+    if (left <= 0 && !rd.done) {
+      rd.done = true;
+      clearInterval(rd.timer);
+      rd.timer = null;
+      document.querySelector(".reading").classList.add("is-done");
+      const basis = document.getElementById("read-basis");
+      if (basis) basis.textContent = "Tempo de leitura encerrado. Hora das questões.";
+      for (const id of ["read-pause", "read-minus"]) {
+        const b = document.getElementById(id);
+        if (b) b.disabled = true;
+      }
+      play("done");
+      const go = document.querySelector('[data-act="read-start"]');
+      if (go) {
+        go.focus();
+        animate(go, "pop");
+      }
+    }
+  }
+
+  function stopReading() {
+    if (S.reading && S.reading.timer) clearInterval(S.reading.timer);
+    S.reading = null;
+  }
+
+  function pauseReading() {
+    const rd = S.reading;
+    if (!rd || rd.done) return;
+    if (rd.paused) {
+      rd.end = Date.now() + rd.left;
+      rd.paused = false;
+    } else {
+      rd.left = rd.end - Date.now();
+      rd.paused = true;
+    }
+    const btn = document.getElementById("read-pause");
+    if (btn) btn.textContent = rd.paused ? "Continuar" : "Pausar";
+    document.querySelector(".reading").classList.toggle("is-paused", rd.paused);
+    tickReading();
+  }
+
+  function shiftReading(minutes) {
+    const rd = S.reading;
+    if (!rd || (rd.done && minutes < 0)) return;
+    const delta = minutes * 60000;
+    const left = rd.done ? 0 : Math.max(0, rd.paused ? rd.left : rd.end - Date.now());
+    // taking time off leaves at least a minute (or what was left, if less)
+    const next = delta < 0 ? Math.max(Math.min(left, 60000), left + delta) : left + delta;
+    rd.total += next - left; // the time already spent reading stays the same
+    if (rd.done) {
+      // time added after the end: the clock runs again
+      rd.done = false;
+      rd.paused = false;
+      document.querySelector(".reading").classList.remove("is-done");
+      for (const id of ["read-pause", "read-minus"]) {
+        const b = document.getElementById(id);
+        if (b) b.disabled = false;
+      }
+      const basis = document.getElementById("read-basis");
+      if (basis) basis.textContent = rd.basis;
+      rd.timer = setInterval(tickReading, 250);
+    }
+    if (rd.paused) rd.left = next;
+    else rd.end = Date.now() + next;
+    tickReading();
+  }
 
   // The cards missed in a period (one matéria or all), again.
   const studyErrors = (days, did) =>
@@ -2516,9 +2668,24 @@ Regência verbal`;
     page(`<div class="page"><h1>Ajustes</h1>
       <p class="lede">Ficam salvos na sua coleção do Anki e sincronizam com ela.</p>
       <section class="section" style="margin-top:0"><div class="section-head"><h2>Meta diária</h2></div>
-        <div class="field"><span>Quanto estudar por dia</span>
+        <div class="field"><span>Como a meta é definida</span>
+          <label class="radio"><input type="radio" name="goal-mode" value="average" ${d.goal.mode !== "fixed" ? "checked" : ""}><span>Pela sua média: a média dos dias em que você estudou nas últimas duas semanas</span></label>
+          <label class="radio"><input type="radio" name="goal-mode" value="fixed" ${d.goal.mode === "fixed" ? "checked" : ""}><span>Fixa: o número abaixo, todo dia</span></label>
+          <p class="note">${
+            d.goal_avg.fallback
+              ? `Pela média, ainda vale a meta fixa: a média começa com 3 dias de estudo nas últimas duas semanas (agora, ${d.goal_avg.days}).`
+              : `Pela média, a meta de hoje é ${round(d.goal_avg.value)} ${unitWord(d.goal.unit, d.goal_avg.value)} (${plural(d.goal_avg.days, "dia estudado", "dias estudados")}). Os dias sem estudo, como os domingos livres, ficam fora da conta.`
+          }</p>
+        </div>
+        <div class="field"><span>Meta fixa (e unidade)</span>
           <div class="inline"><input class="input num" id="goal-value" type="number" min="1" max="2000" value="${esc(d.goal.value)}">
           <select class="select" id="goal-unit"><option value="cards" ${d.goal.unit === "cards" ? "selected" : ""}>cartões</option><option value="minutes" ${d.goal.unit === "minutes" ? "selected" : ""}>minutos</option></select></div>
+        </div></section>
+      <section class="section"><div class="section-head"><h2>Leitura dos artigos</h2></div>
+        <label class="switch"><input type="checkbox" id="read-on" ${d.reading.on ? "checked" : ""}><span>Cronômetro de leitura antes das questões de um tópico</span></label>
+        <div class="field"><span>Minutos por artigo</span>
+          <div class="inline"><input class="input num" id="read-per" type="number" min="0.5" max="10" step="0.5" value="${esc(d.reading.per_article)}"></div>
+          <p class="note">O tempo vem do número de artigos no nome do tópico: "Arts. 155 a 160" são 6 artigos. Tópico sem artigos no nome: 10 minutos. Na hora, dá para somar ou tirar 5 minutos e pausar.</p>
         </div></section>
       <section class="section"><div class="section-head"><h2>Matérias</h2></div>
         <div class="field"><span>Onde estão as matérias</span>
@@ -2526,7 +2693,7 @@ Regência verbal`;
           <p class="note">No automático, cada baralho do topo é uma matéria. Se houver um só baralho no topo, os sub-baralhos dele viram as matérias.</p>
           <p class="note">Matérias agora: ${d.matters.length ? d.matters.map(esc).join(", ") : "nenhuma"}.</p>
         </div></section>
-      <div class="actions" style="margin-top:22px"><button class="btn primary" data-act="save-settings">Salvar meta e matérias</button></div>
+      <div class="actions" style="margin-top:22px"><button class="btn primary" data-act="save-settings">Salvar meta, leitura e matérias</button></div>
       <section class="section"><div class="section-head"><h2>Sons e animações</h2><span class="muted">valem na hora</span></div>
         <label class="switch"><input type="checkbox" data-fx="sound" ${d.fx.sound ? "checked" : ""}><span>Sons</span></label>
         <div class="field"><span>Volume</span><div class="inline"><input type="range" min="0" max="100" step="5" value="${Math.round(d.fx.volume * 100)}" data-fx="volume" aria-label="Volume"><button class="btn quiet" data-act="fx-test">Ouvir um exemplo</button></div></div>
@@ -2628,8 +2795,12 @@ Regência verbal`;
       const value = Number(document.getElementById("goal-value").value);
       if (!value || value < 1) return toast("A meta precisa ser um número maior que zero.", { error: true });
       const unit = document.getElementById("goal-unit").value;
+      const mode = (document.querySelector('input[name="goal-mode"]:checked') || {}).value || "average";
+      const per = Number(document.getElementById("read-per").value);
+      if (!per || per < 0.5) return toast("Os minutos por artigo precisam ser pelo menos 0,5.", { error: true });
+      const reading = { on: document.getElementById("read-on").checked, per_article: per };
       const root = document.getElementById("root").value;
-      await api("save_settings", { goal: { value, unit }, root: root ? Number(root) : null });
+      await api("save_settings", { goal: { value, unit, mode }, reading, root: root ? Number(root) : null });
       await go("ajustes");
       toast("Ajustes salvos.");
     });
@@ -2737,6 +2908,15 @@ Regência verbal`;
       if (el && el._submit) el._submit();
     },
     "ro-study-topic": (t) => studyTopic(t.dataset.tid),
+    "read-start": () => S.reading && guarded(() => beginTopic(S.reading.r.tid, S.reading.from)),
+    "read-back": () => {
+      const back = (S.reading && S.reading.from) || "home";
+      stopReading();
+      go(back);
+    },
+    "read-pause": () => pauseReading(),
+    "read-plus": () => shiftReading(5),
+    "read-minus": () => shiftReading(-5),
     "tc-pick": (t) => loadTopicCards(topOverlay(t), { picker: true }),
     "tc-cancel": (t) => renderTopicCards(topOverlay(t)),
     "tc-tag": (t) => {
@@ -2921,7 +3101,7 @@ Regência verbal`;
     const tag = (target.tagName || "").toLowerCase();
     const typing = ["input", "textarea", "select"].includes(tag);
     const k = (ev.key || "").toLowerCase();
-    if (!typing && !overlays.length && (ev.ctrlKey || ev.metaKey) && k === "z" && S.view !== "study") {
+    if (!typing && !overlays.length && (ev.ctrlKey || ev.metaKey) && k === "z" && S.view !== "study" && S.view !== "leitura") {
       ev.preventDefault();
       return runLastUndo();
     }
@@ -2960,6 +3140,15 @@ Regência verbal`;
       return;
     }
     if (typing) return;
+    if (S.view === "leitura" && S.reading && !overlays.length) {
+      const act = k === "escape" ? "read-back" : k === "enter" ? "read-start" : k === " " ? "read-pause" : null;
+      if (!act || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      // a button reached with Tab answers Enter and Space itself; after a mouse click, the keys stay shortcuts
+      if (act !== "read-back" && tag === "button" && target.matches(":focus-visible")) return;
+      ev.preventDefault();
+      ACTIONS[act]();
+      return;
+    }
     if (S.view !== "study" || !S.card) return;
     if ((ev.ctrlKey || ev.metaKey) && k === "z") {
       ev.preventDefault();
@@ -3041,6 +3230,13 @@ Regência verbal`;
     topic: (tid) => openTopicDialog(tid, "detail"),
     renderSound,
     sounds: () => Object.keys(SOUNDS),
+    // for the test run: the reading countdown ends in ms
+    readingIn: (ms) => {
+      if (S.reading && !S.reading.done) {
+        S.reading.paused = false;
+        S.reading.end = Date.now() + ms;
+      }
+    },
   };
 
   async function boot() {

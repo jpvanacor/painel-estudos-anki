@@ -12,7 +12,9 @@ KEY = "painelEstudos"
 
 DEFAULTS: dict[str, Any] = {
     "version": 2,
-    "goal": {"unit": "cards", "value": 100},
+    # mode "average": the average of the days studied in the last two weeks (stats.average_goal);
+    # value is the fixed goal, and also stands in while there are fewer than 3 such days
+    "goal": {"unit": "cards", "value": 100, "mode": "average"},
     "root": None,  # deck whose children are the matérias; None = automatic
     "fx": {"sound": True, "volume": 0.7, "motion": True},
     "roleta": None,
@@ -20,7 +22,22 @@ DEFAULTS: dict[str, Any] = {
     "made": [],  # ids of the decks the panel created for Roleta topics (see stats.matter_decks)
     "trash": [],  # what the Roleta removed, for the Lixeira (see roleta.clean_trash)
     "agenda": None,  # the two-week schedule, one matéria a day (see agenda.py)
+    "reading": {"on": True, "per_article": 2.0},  # time to read a topic's articles before its questions
 }
+READ_PER_ARTICLE = (0.5, 10.0)  # minutes per article, least and most
+
+
+def clean_reading(raw: Any) -> dict[str, Any]:
+    """The reading timer settings: on/off and minutes per article, within READ_PER_ARTICLE."""
+    raw = raw if isinstance(raw, dict) else {}
+    try:
+        per = float(raw.get("per_article", DEFAULTS["reading"]["per_article"]))
+    except (TypeError, ValueError):
+        per = DEFAULTS["reading"]["per_article"]
+    per = round(min(READ_PER_ARTICLE[1], max(READ_PER_ARTICLE[0], per)) * 2) / 2  # steps of half a minute
+    return {"on": bool(raw.get("on", True)), "per_article": per}
+
+
 MAX_MADE = 5000
 
 REASONS = {"nao_sabia": "Não sabia", "confundi": "Confundi", "atencao": "Falta de atenção", "pegadinha": "Pegadinha"}
@@ -48,6 +65,9 @@ def load(col) -> dict[str, Any]:
     merged = copy.deepcopy(DEFAULTS)
     merged.update({k: v for k, v in data.items() if k in DEFAULTS})
     merged["goal"] = {**DEFAULTS["goal"], **(data.get("goal") or {})}
+    if merged["goal"].get("mode") not in ("average", "fixed"):
+        merged["goal"]["mode"] = "average"
+    merged["reading"] = clean_reading(data.get("reading"))
     merged["fx"] = {**DEFAULTS["fx"], **(data.get("fx") or {})}
     merged["reasons"] = clean_reasons(data.get("reasons"))
     merged["made"] = clean_made(data.get("made"))
