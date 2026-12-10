@@ -148,8 +148,28 @@ def today(col) -> tuple[int, float]:
     return int(cards or 0), (ms or 0) / 60000
 
 
-def goal(col, unit: str, value: float) -> dict[str, Any]:
-    """Today's progress toward the daily goal, the streak of days that met it, and pace."""
+AVG_WINDOW = 14  # the dynamic goal looks at the last two weeks (one turn of the cronograma)
+AVG_MIN_DAYS = 3  # with fewer days studied in them, the fixed goal stands in
+
+
+def average_goal(amounts: dict[int, float], before: int, unit: str, fallback: float) -> tuple[float, int]:
+    """The goal for the day `before` (0 = today): the average of the days studied in the 14 days
+    before it, rounded to 5 (cards or minutes). Days without study don't pull it down, so free
+    Sundays don't count. Returns the goal and how many days it averaged."""
+    days = [amounts[d] for d in range(before - AVG_WINDOW, before) if amounts.get(d, 0) > 0]
+    if len(days) < AVG_MIN_DAYS:
+        return float(fallback), len(days)
+    avg = sum(days) / len(days)
+    least = 10 if unit == "cards" else 5
+    return float(max(least, 5 * round(avg / 5))), len(days)
+
+
+def goal(col, unit: str, value: float, mode: str = "fixed") -> dict[str, Any]:
+    """Today's progress toward the daily goal, the streak of days that met it, and pace.
+
+    mode "average": the goal of each day is the average of the two weeks before it (average_goal),
+    so the streak counts each day against the goal it had then; "fixed": value every day.
+    """
     start = today_start(col)
     rows = col.db.all("select id, time from revlog where id >= ? and ease > 0", (start - 400 * DAY) * 1000)
     per_day: dict[int, list[int]] = defaultdict(lambda: [0, 0])
@@ -157,16 +177,21 @@ def goal(col, unit: str, value: float) -> dict[str, Any]:
         day = (rid // 1000 - start) // DAY  # 0 = today, -1 = yesterday
         per_day[day][0] += 1
         per_day[day][1] += ms
+    amounts = {d: (c if unit == "cards" else ms / 60000) for d, (c, ms) in per_day.items()}
 
     def amount(day: int) -> float:
-        cards, ms = per_day.get(day, (0, 0))
-        return cards if unit == "cards" else ms / 60000
+        return amounts.get(day, 0)
 
+    def goal_on(day: int) -> float:
+        return average_goal(amounts, day, unit, value)[0] if mode == "average" else value
+
+    today_goal = goal_on(0)
+    days_used = average_goal(amounts, 0, unit, value)[1] if mode == "average" else 0
     done = amount(0)
     streak = 0
-    if value > 0:
-        day = 0 if done >= value else -1
-        while amount(day) >= value:
+    if today_goal > 0:
+        day = 0 if done >= today_goal else -1
+        while day > -400 and amount(day) >= goal_on(day):
             streak += 1
             day -= 1
     recent = [per_day[d] for d in range(-13, 1) if d in per_day]
@@ -174,9 +199,13 @@ def goal(col, unit: str, value: float) -> dict[str, Any]:
     avg_secs = (sum(ms for _c, ms in recent) / answered / 1000) if answered else 10.0
     return {
         "unit": unit,
-        "value": value,
+        "value": today_goal,
+        "mode": mode,
+        "fixed": value,
+        "avg_days": days_used,
+        "fallback": mode == "average" and days_used < AVG_MIN_DAYS,
         "done": round(done) if unit == "cards" else round(done, 1),
-        "pct": min(1.0, done / value) if value else 0.0,
+        "pct": min(1.0, done / today_goal) if today_goal else 0.0,
         "streak": streak,
         "avg_secs": round(avg_secs, 1),
         "today_cards": per_day.get(0, (0, 0))[0],

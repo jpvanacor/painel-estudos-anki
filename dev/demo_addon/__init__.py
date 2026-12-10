@@ -7,9 +7,13 @@ Screenshots go to the folder in PAINEL_SHOTS; PAINEL_FIXTURE points to a Roleta 
 import json
 import os
 
+import aqt.update
 from aqt import gui_hooks, mw
 from aqt.qt import QGuiApplication, QTimer
 from aqt.theme import Theme
+
+# Anki's "new version available" window would cover the screenshots
+aqt.update.check_for_update = lambda: None
 
 SHOTS = os.environ.get("PAINEL_SHOTS", "")
 FIXTURE = os.environ.get("PAINEL_FIXTURE", "")
@@ -39,6 +43,18 @@ def key(k, **mods):
 
 def report(label, expr="JSON.stringify(window.PE && PE.state())"):
     mw.painel_estudos.web.evalWithCallback(expr, lambda r: log(f"{label}: {r}"))
+
+
+def reading_state(label):
+    report(
+        label,
+        """JSON.stringify((function(){var r=document.querySelector('.reading'), b=document.getElementById('read-pause'),
+        f=document.getElementById('read-fill'); return r && {clock: document.getElementById('read-time').textContent,
+        paused: r.classList.contains('is-paused'), done: r.classList.contains('is-done'),
+        basis: document.getElementById('read-basis').textContent, pause: b.textContent + (b.disabled ? ' (off)' : ''),
+        minus_off: document.getElementById('read-minus').disabled,
+        fill: f.style.width};})())""",
+    )
 
 
 def theme(dark):
@@ -321,6 +337,31 @@ STEPS = [
     (lambda: js("PE.topic('t7')"), 1500),
     (lambda: shot("24_topico_cartoes"), 300),
     (lambda: click('[data-act="ro-study-topic"]'), 2200),
+    # 0.10: first the time to read the topic's articles
+    (lambda: report("reading view"), 200),
+    (lambda: reading_state("reading start"), 200),
+    (lambda: shot("24b_leitura"), 300),
+    (lambda: key(" "), 1300),
+    (lambda: reading_state("paused"), 200),
+    (lambda: shot("24c_leitura_pausada"), 300),
+    (lambda: click('[data-act="read-plus"]'), 500),
+    (lambda: reading_state("paused, +5 min"), 200),
+    (lambda: click('[data-act="read-minus"]'), 500),
+    (lambda: click('[data-act="read-minus"]'), 500),
+    (lambda: reading_state("paused, -10 min"), 200),
+    (lambda: key(" "), 500),
+    (lambda: js("PE.readingIn(400)"), 1500),
+    (lambda: reading_state("time over"), 200),
+    (lambda: shot("24d_leitura_fim"), 300),
+    (lambda: click('[data-act="read-minus"]'), 500),
+    (lambda: reading_state("time over, -5 min does nothing"), 200),
+    (lambda: click('[data-act="read-plus"]'), 700),
+    (lambda: reading_state("time over, +5 min runs again"), 200),
+    (lambda: js("PE.readingIn(40000)"), 300),
+    (lambda: click('[data-act="read-minus"]'), 500),
+    (lambda: reading_state("40 s left, -5 min keeps the 40 s"), 200),
+    (lambda: js("PE.readingIn(300)"), 1200),
+    (lambda: key("enter"), 2200),
     (lambda: report("topic session"), 200),
     (lambda: temp_deck_state("during topic session"), 200),
     (topic_step, 1600),
@@ -379,6 +420,7 @@ STEPS = [
     (lambda: shot("21c_caderno_escuro"), 300),
     (lambda: theme(False), 2000),
     (lambda: click('[data-go="ajustes"]'), 1600),
+    (lambda: shot("22a_ajustes_meta_leitura"), 300),
     (lambda: js("window.scrollTo(0,0); var m=document.getElementById('main'); m.scrollTop = m.scrollHeight;"), 600),
     (lambda: shot("22_ajustes_sons"), 300),
     (lambda: js("document.querySelector('.mobile-status').scrollIntoView({block: 'center'})"), 500),

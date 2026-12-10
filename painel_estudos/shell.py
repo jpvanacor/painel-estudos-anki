@@ -24,7 +24,7 @@ PUBLIC = {
     "roleta_reset", "roleta_note", "roleta_rename", "roleta_remove", "roleta_add", "roleta_save_cat",
     "roleta_delete_cat", "roleta_inspect", "roleta_import", "roleta_file", "roleta_save_backup",
     "roleta_copy", "roleta_clear", "roleta_undo", "roleta_topic_cards", "roleta_link",
-    "roleta_card_counts", "study_topic", "erros", "erro_card", "study_errors", "mobile_status",
+    "roleta_card_counts", "study_topic", "topic_reading", "erros", "erro_card", "study_errors", "mobile_status",
     "mobile_enable", "mobile_disable", "deck_rename", "deck_delete", "deck_undo", "roleta_topic_deck",
     "deck_targets", "deck_move", "trash", "trash_restore", "trash_delete", "trash_empty", "ui_set",
     "agenda_save",
@@ -172,6 +172,7 @@ class Shell:
         self.send({"type": "sync", "state": "start"})
 
     def _on_sync_done(self) -> None:
+        self.api.after_sync()
         self.send({"type": "sync", "state": "done"})
 
     def _on_profile_close(self) -> None:

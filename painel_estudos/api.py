@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
+import math
 import os
 import re
 import time
@@ -36,7 +37,9 @@ from . import mobile
 from . import roleta as ro
 from . import stats, store, topics
 
-VERSION = "0.9.2"
+VERSION = "0.10.0"
+READ_NO_ARTICLES = 10  # minutes to read a topic whose name cites no articles
+READ_MAX = 120  # the longest reading time
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
 # Topic and error sessions run in a filtered deck of their own, emptied and removed at the end.
 TEMP_DECK = "Painel de Estudos (sessão)"
@@ -63,6 +66,7 @@ class Api:
         self.result: dict[str, Any] | None = None
         self.queue_counts = (0, 0, 0)
         self.goal_flag = False
+        self._goal_cache: tuple | None = None  # (day and goal settings, today's goal value)
         # the Roleta before each destructive change, newest last, with the Lixeira entries it made
         self.ro_undo: list[dict] = []
         self._home_deck: int | None = None  # Anki's current deck before a topic or error session
@@ -120,7 +124,7 @@ class Api:
     def home(self) -> dict:
         data = self._data()
         goal = data["goal"]
-        progress = stats.goal(self.col, goal["unit"], float(goal["value"]))
+        progress = stats.goal(self.col, goal["unit"], float(goal["value"]), goal["mode"])
         plan = stats.plan(self.col, data.get("root"), data.get("made"))
         due = sum(row["due"] for row in plan)
         state = self._mapped_roleta(data)
@@ -222,6 +226,7 @@ class Api:
         av_player.stop_and_clear_queue()
         self.session = None
         self.card = None
+        self._goal_cache = None  # the profile may be closing
         try:
             self._drop_temp()
         except Exception:  # the collection may be closing
@@ -307,6 +312,21 @@ class Api:
         cards, minutes = stats.today(self.col)
         return cards if goal["unit"] == "cards" else minutes
 
+    def after_sync(self) -> None:
+        # reviews made on another device can change the days the average looks at
+        self._goal_cache = None
+
+    def _goal_today(self, goal: dict) -> float:
+        """Today's goal: the fixed value, or the average of the last two weeks (worked out once a
+        day: it looks only at the days before today, so it doesn't move while you study)."""
+        if goal.get("mode") != "average":
+            return float(goal["value"])
+        key = (self._study_day().toordinal(), goal["unit"], goal["value"])
+        if not self._goal_cache or self._goal_cache[0] != key:
+            value = stats.goal(self.col, goal["unit"], float(goal["value"]), "average")["value"]
+            self._goal_cache = (key, value)
+        return self._goal_cache[1]
+
     def _session_info(self) -> dict:
         s = self.session or {}
         goal = self._data()["goal"]
@@ -315,7 +335,7 @@ class Api:
             "answered": s.get("answered", 0),
             "right": s.get("right", 0),
             "goal_done": round(done),
-            "goal_value": goal["value"],
+            "goal_value": self._goal_today(goal),
             "goal_unit": goal["unit"],
             "goal_reached": self.goal_flag,
         }
@@ -419,7 +439,8 @@ class Api:
         answer = self.col.sched.build_answer(card=self.card, states=self.states, rating=RATINGS[rating])
         self.col.sched.answer_card(answer)
         after = self._goal_done(goal)
-        self.goal_flag = before < goal["value"] <= after
+        target = self._goal_today(goal)
+        self.goal_flag = before < target <= after
         action = {"kind": "answer", "right": right, "cid": cid, "i": self.session["i"]}
         if not right and reason in store.REASONS:
             rid = self.col.db.scalar("select max(id) from revlog where cid = ?", cid)
@@ -1174,6 +1195,31 @@ class Api:
                     counts[topic["id"]] = {"n": len(info["cids"]), "ambiguous": bool(info.get("ambiguous"))}
         return {"cat": cat, "counts": counts}
 
+    def topic_reading(self, tid: str) -> dict:
+        """Before a topic's questions: how long to read its articles, from how many its name cites."""
+        data = self._data()
+        cat, sub, topic, did = self._topic_lookup(data, tid)
+        reading = data["reading"]
+        ranges = topics.parse_articles(topic["t"])
+        n = topics.article_count(ranges)
+        wanted = n * reading["per_article"] if n else READ_NO_ARTICLES
+        minutes = max(1, min(READ_MAX, math.ceil(wanted)))
+        info = self._topic_match(cat, sub, topic, did) if did else {}
+        return {
+            "on": reading["on"],
+            "tid": tid,
+            "title": topic["t"],
+            "path": " › ".join(x for x in (cat["name"], sub.get("name") or "") if x),
+            "articles": n,
+            "arts_text": topics.ranges_text(ranges) if ranges else "",
+            "law_label": info.get("law_label"),
+            "per_article": reading["per_article"],
+            "minutes": minutes,
+            "capped": wanted > READ_MAX,
+            "cards": len(info.get("cids") or []),
+            "note": topic.get("note") or "",
+        }
+
     def study_topic(self, tid: str) -> dict:
         data = self._data()
         cat, sub, topic, did = self._topic_lookup(data, tid)
@@ -1349,8 +1395,12 @@ class Api:
     def settings(self) -> dict:
         data = self._data()
         decks = self.col.decks.all_names_and_ids(skip_empty_default=True, include_filtered=False)
+        goal = data["goal"]
+        now = stats.goal(self.col, goal["unit"], float(goal["value"]), "average")
         return {
-            "goal": data["goal"],
+            "goal": goal,
+            "goal_avg": {"value": now["value"], "days": now["avg_days"], "fallback": now["fallback"]},
+            "reading": data["reading"],
             "root": data.get("root"),
             "fx": data["fx"],
             "parents": [{"id": int(d.id), "name": d.name} for d in decks if self.col.decks.children(d.id)],
@@ -1362,12 +1412,16 @@ class Api:
             "decks": sorted({d.name.split("::")[-1] for d in self.col.decks.all_names_and_ids(skip_empty_default=True, include_filtered=False)}),
         }
 
-    def save_settings(self, goal: dict | None = None, root: int | None = None, fx: dict | None = None) -> dict:
+    def save_settings(self, goal: dict | None = None, root: int | None = None, fx: dict | None = None, reading: dict | None = None) -> dict:
         data = self._data()
         if goal:
             unit = "minutes" if goal.get("unit") == "minutes" else "cards"
             value = max(1, min(2000, int(float(goal.get("value") or 0))))
-            data["goal"] = {"unit": unit, "value": value}
+            mode = "fixed" if goal.get("mode") == "fixed" else "average"
+            data["goal"] = {"unit": unit, "value": value, "mode": mode}
+            self._goal_cache = None
+        if reading is not None:
+            data["reading"] = store.clean_reading(reading)
         data["root"] = int(root) if root else None
         if fx:
             data["fx"] = self._clean_fx({**data["fx"], **fx})

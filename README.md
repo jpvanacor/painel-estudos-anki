@@ -5,6 +5,7 @@ Extensão do Anki que troca a janela principal por uma interface de estudo para 
 ## O que tem
 
 - **Hoje**: meta diária (cartões ou minutos) em bolinhas de gabarito, sequência de dias batendo a meta, as matérias de hoje da mais fraca para a mais forte e o último tópico sorteado na Roleta.
+  - A meta acompanha a sua média: é a média dos dias em que você estudou nas duas semanas antes de hoje, arredondada de 5 em 5 (no mínimo 10 cartões ou 5 minutos). Dias sem estudo, como o domingo livre, ficam fora da conta, e o que você faz hoje só entra na meta dos próximos dias. Com menos de 3 dias de estudo nessas duas semanas, vale a meta fixa. A sequência compara cada dia com a meta que ele tinha. Em Ajustes, Meta diária, dá para trocar por uma meta fixa.
 - **Cronograma**: uma matéria por dia, de segunda a sábado, em duas semanas que se repetem (domingo livre). A tela Hoje mostra a matéria do dia com o botão Estudar, a do dia seguinte e a grade das duas semanas, com o dia de hoje marcado; na tabela Matérias de hoje, a matéria do dia ganha a etiqueta "matéria do dia".
   - Em Ajustes, Cronograma: a primeira segunda-feira da semana 1 e os 12 dias. Cada nome vai para o baralho de mesmo nome, sem contar "Direito", acentos e o que está entre parênteses ("Língua Portuguesa" acha o baralho "Português"; "Direito Civil" não confunde com "Direito Processual Civil"). Fica salvo na coleção e sincroniza.
   - O cronograma que vem pronto começa em 16/11/2026: Constitucional, Penal, Português, Civil, Institucional do MP e Processual Penal na semana 1; Informática, Administrativo, Legislação Especial, Processual Civil, Redação e Ambiental na semana 2. As três matérias que não são de direito ficam de quatro em quatro dias.
@@ -24,6 +25,7 @@ Extensão do Anki que troca a janela principal por uma interface de estudo para 
   - Subcategorias, anotações por tópico, histórico do ciclo, busca e desfazer.
   - Cada matéria da Roleta se liga a um baralho (pelo nome, ou escolhido em Organizar).
   - O tópico sorteado abre só os cartões dele: os artigos do nome do tópico ("Arts. 155 a 183") são comparados com o "[Art. 155, …]" do começo de cada cartão. Se o baralho tiver duas leis com o mesmo artigo, o tópico pergunta qual é a lei uma vez. Tópicos sem artigos podem ser ligados a uma etiqueta. A sessão usa um baralho filtrado temporário, desfeito ao encerrar, e as respostas contam como revisões normais.
+  - Leitura antes das questões: Estudar os cartões do tópico abre antes um cronômetro para ler os artigos, com 2 minutos por artigo citado no nome do tópico ("Arts. 155 a 183" são 29 artigos, 58 minutos), até 120 minutos. Tópico sem artigos no nome ganha 10 minutos. Espaço pausa, os botões −5 min e +5 min ajustam o tempo, Enter começa as questões a qualquer hora e Esc volta sem começar. No fim do tempo toca um som e o botão de começar fica em destaque. Em Ajustes, Leitura dos artigos, dá para mudar os minutos por artigo (de 0,5 a 10) ou desligar o cronômetro.
   - A aba Tópicos mostra quantos cartões cada tópico tem no Anki. Com Todos escolhido, os tópicos ficam em grupos por subcategoria, e cada grupo dobra.
   - Estudar, no tópico sorteado, cria o baralho do tópico dentro do baralho da matéria: Matéria::Subcategoria::Tópico (sem o nível do meio quando a matéria não tem subcategorias; uma subcategoria com "›" no nome, vinda de títulos aninhados, ganha um nível para cada parte). Os baralhos novos usam as mesmas opções do baralho da matéria, e o baralho do tópico fica como baralho atual do Anki, que é onde Adicionar cartões começa (a não ser que o Anki esteja configurado para escolher o baralho pelo tipo de nota). Os cartões que você já tinha ficam onde estão; os do baralho do tópico passam a contar como cartões do tópico. Se a matéria ainda não tiver baralho, o painel cria o dela também. Um tópico aberto pela lista (sem girar) tem o link Criar o baralho do tópico.
   - Importar: cole o bloco JSON da skill `exportar-roleta`, um tópico por linha, ou um backup da Roleta de Estudos. O backup traz os vistos, as datas e as anotações.
@@ -48,14 +50,14 @@ Extensão do Anki que troca a janela principal por uma interface de estudo para 
 - **Dobrar**: clicar no título de uma seção dobra a seção (Hoje, página da matéria, cada matéria do Caderno de erros). Na página da matéria, os tópicos da Roleta ficam em grupos por subcategoria que dobram. O que fica dobrado é lembrado neste computador, fora da coleção.
 - **Atalhos**: a tecla ? mostra todos.
 - **Sons e animações**: os sons são gerados pelo próprio painel, sem arquivos de áudio. Em Ajustes dá para desligar os sons, mudar o volume e desligar as animações. Se o Windows estiver com as animações desligadas (Acessibilidade, Efeitos visuais), as do painel também ficam.
-- **Ajustes**: meta diária, onde estão as matérias, sons e animações. Tudo fica salvo dentro da coleção e sincroniza com ela.
+- **Ajustes**: meta diária (pela média ou fixa), leitura dos artigos, onde estão as matérias, sons e animações. Tudo fica salvo dentro da coleção e sincroniza com ela.
 - **Interface do Anki**: um botão devolve a janela ao Anki normal. Para voltar ao painel, use o botão Painel de Estudos, o primeiro da barra no alto da tela do Anki, ou Ferramentas, Abrir o Painel de Estudos. O botão Painel do próprio Anki é a janela Procurar.
 
 Quem usava o Edital da versão 0.1 não perde nada: ao abrir a 0.2 ou mais nova, cada matéria do Edital vira uma matéria da Roleta, com o que já tinha sido sorteado no ciclo.
 
 ## Instalar
 
-1. Na pasta [`versoes`](versoes), abra o arquivo da versão mais nova (hoje, `painel_estudos-0.9.2.ankiaddon`) e baixe pelo botão de download do GitHub.
+1. Na pasta [`versoes`](versoes), abra o arquivo da versão mais nova (hoje, `painel_estudos-0.10.0.ankiaddon`) e baixe pelo botão de download do GitHub.
 2. No Anki: Ferramentas, Extensões, Instalar de um arquivo. Escolha o arquivo e reinicie o Anki.
 
 Para atualizar, instale o arquivo novo do mesmo jeito. Se o celular estiver ativado e a versão nova trouxer um bloco novo, Ajustes mostra Atualizar; depois, sincronize o computador e então o celular. Se algo der errado, segure Shift enquanto abre o Anki: ele abre sem extensões.
@@ -71,7 +73,7 @@ Para atualizar, instale o arquivo novo do mesmo jeito. Se o celular estiver ativ
 ## Desenvolvimento
 
 - `python3 -m pytest tests`: formatos de cartão, regras da Roleta e a ligação entre tópicos e cartões, sem precisar do Anki; `tests/test_decks.py` (quais baralhos são matérias) usa o pacote `anki` e é pulado onde ele não estiver instalado.
-- `dev/run_gui_test.sh <pasta>`: abre um Anki de verdade numa tela virtual com um perfil de teste, clica por todas as telas (estudo, Roleta, importação de backup, cartões de um tópico, caderno de erros, baralho do tópico, renomear, mover, arrastar e excluir baralhos, Lixeira, dobrar seções, Ctrl+Z, a volta pelo botão do Anki, tema escuro), tira capturas, mede os sons e mostra o que ficou gravado no histórico de revisões. Precisa de `pip install aqt` e `xvfb`.
+- `dev/run_gui_test.sh <pasta>`: abre um Anki de verdade numa tela virtual com um perfil de teste, clica por todas as telas (estudo, Roleta, importação de backup, leitura antes das questões, cartões de um tópico, caderno de erros, baralho do tópico, renomear, mover, arrastar e excluir baralhos, Lixeira, dobrar seções, Ctrl+Z, a volta pelo botão do Anki, tema escuro), tira capturas, mede os sons e mostra o que ficou gravado no histórico de revisões. Precisa de `pip install aqt` e `xvfb`.
 - `PAINEL_SCENARIO=back dev/run_gui_test.sh <pasta>`: só a ida para a interface do Anki e a volta, pelo menu e pelo botão.
 - `python3 dev/celular_sim.py <pasta>`: renderiza cartões de teste com o bloco do celular, monta páginas no formato da tela de estudo do AnkiDroid e toca nas opções numa tela do tamanho de um celular, com capturas. Para o Modo voz, um substituto da API JavaScript do AnkiDroid anota o que seria falado e devolve respostas faladas de mentira (certo, letra, mostrar, notas, silêncio, sem internet, sem permissão).
 - `python3 build.py`: gera `dist/painel_estudos-<versão>.ankiaddon`. Cada versão publicada é copiada para `versoes/`.
