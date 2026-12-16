@@ -117,6 +117,64 @@ def test_gabarito_letter_is_not_read_from_words():
     assert p.correct is None
 
 
+# Língua Portuguesa, as the questoes-concurso skill writes it: the gabarito first, the label of a
+# commentary without the book on the next line, then the rule and each alternative.
+PT_FRONT = (
+    "<b>Língua Portuguesa – Acentuação</b><br>"
+    "Questão inventada para o exemplo<br>"
+    "<br>"
+    "Assinale a alternativa em que todas as palavras são acentuadas pela mesma regra.<br>"
+    "<br>"
+    "A) café, você, sofá<br>"
+    "B) lápis, táxi, saúde<br>"
+    "C) médico, pássaro, herói<br>"
+    "D) país, baú, armazém<br>"
+    "E) fácil, útil, também"
+)
+PT_BACK = (
+    "<b>Gabarito: A</b><br>"
+    "[Complemento doutrinário]<br>"
+    "<br>"
+    "<b>A regra:</b> o acento depende de qual é a <b>sílaba tônica</b> (a mais forte) e de como a palavra termina. "
+    "<b>Oxítona</b> (tônica na última sílaba) leva acento quando termina em a, e, o, em ou ens, com ou sem s no "
+    "fim: sofá, café, cipó, também. <b>Paroxítona</b> (tônica na penúltima) leva acento conforme a terminação, por "
+    "exemplo em l, i ou is: fácil, táxi, lápis. <b>Proparoxítona</b> (tônica na antepenúltima) leva acento sempre: "
+    "médico. Há ainda duas regras à parte: a do <b>hiato</b> (i ou u tônico, sozinho na sílaba ou com s, depois de "
+    "vogal: saúde, país, baú) e a dos ditongos abertos éi, éu e ói em oxítonas e monossílabos (herói, céu).<br>"
+    "<br>"
+    "<b>Cada alternativa:</b><br>"
+    "<br>"
+    "<b>A)</b> café, você e sofá são oxítonas terminadas em e ou a. As três seguem a mesma regra.<br>"
+    "<br>"
+    "<b>B)</b> lápis e táxi são paroxítonas terminadas em is e i. Saúde segue a regra do hiato.<br>"
+    "<br>"
+    "<b>C)</b> médico e pássaro são proparoxítonas. Herói segue a regra do ditongo aberto.<br>"
+    "<br>"
+    "<b>D)</b> país e baú seguem a regra do hiato. Armazém é oxítona terminada em em.<br>"
+    "<br>"
+    "<b>E)</b> fácil e útil são paroxítonas terminadas em l. Também é oxítona terminada em em."
+)
+
+
+def test_portuguese_question_with_the_rule_after_the_gabarito():
+    p = cards.parse(*render(PT_FRONT, PT_BACK))
+    assert p.mode == "mc"
+    assert p.correct == "A"
+    assert [letter for letter, _ in p.options] == ["A", "B", "C", "D", "E"]
+    assert p.options[0][1] == "café, você, sofá"
+    assert p.front.endswith("são acentuadas pela mesma regra.")
+    assert "[Complemento doutrinário]" in p.back and "<b>A regra:</b>" in p.back
+
+
+def test_the_label_of_a_commentary_without_the_book_comes_after_the_gabarito():
+    front = "<b>Língua Portuguesa – Acentuação</b><br>Questão de treino<br><br>A palavra saúde é acentuada pela regra do hiato.<br><br>( ) Certo     ( ) Errado"
+    p = cards.parse(*render(front, "<b>Gabarito: CERTO</b><br>[Complemento doutrinário]<br><br><b>A regra:</b> i ou u tônico."))
+    assert p.mode == "ce" and p.correct == "CERTO"
+    # before the gabarito, the label would hide it: the card would be studied as a normal one
+    hidden = cards.parse(*render(front, "[Complemento doutrinário]<br><b>Gabarito: CERTO</b><br><br><b>A regra:</b> i ou u tônico."))
+    assert hidden.mode == "basic"
+
+
 def test_normal_card():
     p = cards.parse(*render("Qual é o prazo prescricional geral?", "10 anos (art. 205 do CC)"))
     assert p.mode == "basic"

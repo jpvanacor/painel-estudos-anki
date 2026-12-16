@@ -190,6 +190,93 @@ def test_errors_for_empty_wheel():
         ro.spin(state)
 
 
+# ------------------------------------------------------------------ in order (no draw)
+GRAMMAR = '{"Língua Portuguesa": {"Fonética": ["Fonética e fonologia", "Ortografia oficial"], "Morfologia": ["Substantivo", "Adjetivo"]}}'
+
+
+def test_a_materia_in_order_has_no_draw_and_goes_through_every_subcategory():
+    state = loaded(GRAMMAR)
+    cat = state["cats"][0]
+    ro.select(state, cat["id"], cat["subs"][1]["id"])  # a subcategory picked while it still had a draw
+    assert ro.set_ordered(state, cat["id"], True) is True
+    assert ro.is_ordered(cat) and ro.scope_of(cat) == (cat["subs"], True)
+    with pytest.raises(ro.RoletaError, match="em ordem"):
+        ro.spin(state, cat["id"])
+    sub, topic, n = ro.current_topic(cat)
+    assert (sub["name"], topic["t"], n) == ("Fonética", "Fonética e fonologia", 1)
+    assert all(t["seen"] is None for s in cat["subs"] for t in s["topics"])  # nothing was drawn
+
+
+def test_concluding_moves_to_the_next_topic_and_then_to_the_next_subcategory():
+    state = loaded(GRAMMAR)
+    cat = state["cats"][0]
+    ro.set_ordered(state, cat["id"], True)
+    first = ro.current_topic(cat)[1]
+    out = ro.conclude(state, first["id"], now=500)
+    assert out == {"done": "Fonética e fonologia", "next": "Ortografia oficial", "next_id": cat["subs"][0]["topics"][1]["id"], "all": False}
+    assert (first["seen"], first["times"]) == (500, 1)
+    assert ro.conclude(state, first["id"], now=900)["next"] == "Ortografia oficial"  # again: nothing changes
+    assert (first["seen"], first["times"]) == (500, 1)
+    ro.conclude(state, out["next_id"], now=600)
+    sub, topic, n = ro.current_topic(cat)
+    assert (sub["name"], topic["t"], n) == ("Morfologia", "Substantivo", 3)
+    assert ro.counts(ro.scope_of(cat)[0]) == {"total": 4, "seen": 2, "left": 2}
+
+
+def test_where_the_person_is_goes_back_to_a_topic_marked_pending_again():
+    state = loaded(GRAMMAR)
+    cat = state["cats"][0]
+    ro.set_ordered(state, cat["id"], True)
+    ids = [t["id"] for s in cat["subs"] for t in s["topics"]]
+    for tid in ids[:3]:
+        ro.conclude(state, tid)
+    assert ro.current_topic(cat)[2] == 4
+    assert ro.toggle_seen(state, ids[1]) is False
+    assert ro.current_topic(cat)[1]["t"] == "Ortografia oficial"
+    last = ro.conclude(state, ids[1])
+    assert (last["next"], last["all"]) == ("Adjetivo", False)
+    assert ro.conclude(state, ids[3]) == {"done": "Adjetivo", "next": None, "next_id": None, "all": True}
+    assert ro.current_topic(cat) is None
+    assert ro.reset_scope(state, cat["id"]) == 4  # Recomeçar a ordem: every subcategory, not one
+    assert ro.current_topic(cat)[2] == 1
+
+
+def test_the_order_survives_backups_the_organizer_and_new_topics_and_can_be_turned_off():
+    state = loaded(MIXED + "")
+    leg, portugues = state["cats"]
+    ro.set_ordered(state, portugues["id"], True)
+    assert "ordered" not in leg  # matérias with a draw stay as they were
+    other = ro.empty()
+    ro.import_text(other, ro.backup_json(state))
+    assert [ro.is_ordered(c) for c in other["cats"]] == [False, True]
+    assert ro.is_ordered(ro.load(json.loads(json.dumps(state)))["cats"][1])
+    ro.save_cat(state, portugues["id"], "Língua Portuguesa", [{"id": portugues["subs"][0]["id"], "name": ""}])
+    ro.import_text(state, '{"Língua Portuguesa": ["Pontuação"]}')
+    assert ro.is_ordered(portugues) and ro.current_topic(portugues)[1]["t"] == "Concordância verbal"
+    item = ro.trash_cat(state, portugues["id"])
+    ro.delete_cat(state, portugues["id"])
+    ro.restore(state, item)
+    assert ro.is_ordered(next(c for c in state["cats"] if c["name"] == "Língua Portuguesa"))
+    assert ro.set_ordered(state, state["cats"][1]["id"], False) is False
+    assert "ordered" not in state["cats"][1]
+    assert ro.spin(state, state["cats"][1]["id"], rng=random.Random(2))["n"] == 4  # the draw is back
+
+
+def test_order_errors():
+    state = loaded(GRAMMAR)
+    with pytest.raises(ro.RoletaError, match="não está mais"):
+        ro.set_ordered(state, "nope", True)
+    with pytest.raises(ro.RoletaError, match="não está mais"):
+        ro.conclude(state, "nope")
+    cat = state["cats"][0]
+    ro.set_ordered(state, cat["id"], True)
+    with pytest.raises(ro.RoletaError, match="em ordem"):
+        ro.again(state, cat["subs"][0]["topics"][0]["id"])
+    empty = ro.save_cat(state, None, "Redação", [])["cat"]
+    ro.set_ordered(state, empty, True)
+    assert ro.current_topic(ro.find_cat(state, empty)) is None
+
+
 # ------------------------------------------------------------------ editing
 def test_rename_add_remove_with_duplicate_checks():
     state = loaded()
