@@ -633,6 +633,214 @@ if os.environ.get("PAINEL_SCENARIO") == "back":
     STEPS = BACK
 
 
+# PAINEL_SCENARIO=ordem: a matéria studied in order (0.11), from the import to the last topic
+PT_BLOCK = json.dumps(
+    {
+        "Língua Portuguesa": {
+            "Fonética": ["Fonética e fonologia", "Ortografia oficial", "Acentuação"],
+            "Morfologia": ["Estrutura e formação de palavras", "Substantivo"],
+            "Sintaxe": ["Termos essenciais da oração", "Sintaxe de concordância"],
+        }
+    },
+    ensure_ascii=False,
+)
+PT_HEAD = "<b>Língua Portuguesa – {}</b><br>Questão de treino<br><br>"
+# question cards as the questoes-concurso skill writes them for Português: the gabarito first,
+# then the rule, then each alternative
+PT_CARDS = {
+    # the deck the panel made for the current topic (Ler e estudar)
+    "Língua Portuguesa::Fonética::Fonética e fonologia": [
+        (
+            PT_HEAD.format("Fonética e fonologia") + "Assinale a alternativa em que a palavra tem mais letras do que fonemas.<br><br>A) pato<br>B) chuva<br>C) táxi<br>D) mesa<br>E) fixo",
+            "<b>Gabarito: B</b><br><br><b>A regra:</b> letra é o sinal escrito e fonema é o som. No dígrafo, duas letras valem um som só (ch, lh, nh, rr, ss), e a palavra fica com mais letras do que fonemas. Já o x de táxi vale dois sons, e a palavra fica com mais fonemas do que letras.<br><br><b>Cada alternativa:</b><br><br><b>A)</b> pato: 04 (quatro) letras e 04 (quatro) fonemas.<br><br><b>B)</b> chuva: 05 (cinco) letras e 04 (quatro) fonemas, porque <b>ch</b> é dígrafo.<br><br><b>C)</b> táxi: 04 (quatro) letras e 05 (cinco) fonemas.<br><br><b>D)</b> mesa: 04 (quatro) letras e 04 (quatro) fonemas.<br><br><b>E)</b> fixo: 04 (quatro) letras e 05 (cinco) fonemas.",
+        ),
+        (
+            PT_HEAD.format("Fonética e fonologia") + "Assinale a alternativa em que há hiato.<br><br>A) pai<br>B) saúde<br>C) água<br>D) quase<br>E) muito",
+            "<b>Gabarito: B</b><br><br><b>A regra:</b> hiato é o encontro de duas vogais que ficam em sílabas diferentes. No ditongo, vogal e semivogal ficam na mesma sílaba.<br><br><b>Cada alternativa:</b><br><br><b>A)</b> pai: ditongo.<br><br><b>B)</b> sa-ú-de: <b>hiato</b>, com as vogais em sílabas separadas.<br><br><b>C)</b> á-gua: ditongo.<br><br><b>D)</b> qua-se: ditongo.<br><br><b>E)</b> mui-to: ditongo.",
+        ),
+    ],
+    # a deck that only a card file imported with the deck column made: the panel finds it by its path
+    "Língua Portuguesa::Fonética::Ortografia oficial": [
+        (
+            PT_HEAD.format("Ortografia oficial") + "Assinale a alternativa com a grafia correta.<br><br>A) excessão<br>B) exceção<br>C) esceção<br>D) excesão",
+            "<b>Gabarito: B</b><br><br><b>A regra:</b> exceção se escreve com xc e ç. Excesso, da mesma família de exceder, é que leva ss.<br><br><b>Cada alternativa:</b><br><br><b>A)</b> excessão: mistura exceção com excesso.<br><br><b>B)</b> <b>exceção</b>: a forma correta.<br><br><b>C)</b> esceção: troca o x por s.<br><br><b>D)</b> excesão: troca o ç por s.",
+        ),
+    ],
+}
+
+
+def paste_block():
+    js(f"document.getElementById('ro-paste').value = {json.dumps(PT_BLOCK)}")
+
+
+def pick_cat_named(name):
+    js(
+        "(function(){var s=document.querySelector('[data-ro-cat]');"
+        f" var o=[].slice.call(s.options).filter(function(x){{return x.text==={json.dumps(name)};}})[0];"
+        f" if(!o) return console.log('demo: no matéria ' + {json.dumps(name)});"
+        " s.value=o.value; s.dispatchEvent(new Event('change',{bubbles:true}));})()"
+    )
+
+
+WHEEL_OR_ORDER = "JSON.stringify({order: PE.order(), wheel: !!document.getElementById('ro-wheel'), tabs: !!document.querySelector('.ro-sheet .tabs')})"
+
+
+def today_is_portuguese():
+    """Writes Língua Portuguesa into today's box of the schedule (on a Sunday there is no box)."""
+    from painel_estudos import agenda
+
+    api = mw.painel_estudos.api
+    plan = api._data()["agenda"]
+    i = agenda.slot(plan, api._study_day())
+    if i is None:
+        log("schedule: Sunday, no matéria of the day")
+        return
+    days = list(plan["days"])
+    days[i] = "Língua Portuguesa"
+    api.agenda_save(plan["start"], days)
+    log(f"schedule: day {i} is Língua Portuguesa")
+
+
+def add_portuguese_cards():
+    col = mw.col
+    basic = col.models.by_name("Básico") or col.models.by_name("Basic")
+    made = {}
+    for deck, items in PT_CARDS.items():
+        did = col.decks.id(deck)  # made when missing, as Anki's import does
+        for front, back in items:
+            note = col.new_note(basic)
+            note.fields[0], note.fields[1] = front, back
+            note.tags = ["lingua_portuguesa::fonetica", "banca::treino"]
+            col.add_note(note, did)
+        made[deck] = len(items)
+    log(f"cards added as an import would: {made}")
+    js("PE.event({type: 'changed'})")
+
+
+def order_state(label):
+    report(label + " (page)", "JSON.stringify(PE.order())")
+    api = mw.painel_estudos.api
+    data = api._data()
+    cat = next((c for c in data["roleta"]["cats"] if c["name"] == "Língua Portuguesa"), None)
+    if not cat:
+        log(f"{label}: no Língua Portuguesa in the Roleta")
+        return
+    topics = [(t["t"], bool(t["seen"]), t.get("times"), bool(t.get("deck"))) for s in cat["subs"] for t in s["topics"]]
+    decks = sorted(d.name for d in mw.col.decks.all_names_and_ids(include_filtered=False) if d.name.startswith("Língua Portuguesa"))
+    counts = api.roleta_card_counts(cat["id"])["counts"] if cat.get("deck") else {}
+    by_name = {t["t"]: counts[t["id"]]["n"] for s in cat["subs"] for t in s["topics"] if t["id"] in counts}
+    today = api.home()["agenda"]["today"] or {}
+    log(
+        f"{label}: ordered={cat.get('ordered')} deck={bool(cat.get('deck'))} topics={topics} decks={decks} cards={by_name}"
+        f" today={today.get('name')} did={bool(today.get('did'))} order={today.get('order')}"
+    )
+
+
+ORDEM = [
+    (lambda: js("window.addEventListener('error', function(e){ console.error('STACK ' + (e.error && e.error.stack)); });"), 100),
+    (today_is_portuguese, 300),
+    # the block of the exportar-roleta skill comes in with a draw, as any matéria
+    (lambda: js("PE.go('roleta')"), 1800),
+    (lambda: click('[data-act="ro-import"]'), 900),
+    (paste_block, 300),
+    (lambda: click('[data-act="ro-do-import"]'), 1500),
+    (lambda: click('[data-act="ro-tab"][data-tab="list"]'), 900),
+    (lambda: shot("o01_importada_com_sorteio"), 300),
+    (lambda: click('[data-act="ro-mode"][data-on="1"]'), 1200),
+    (lambda: order_state("order turned on"), 300),
+    (lambda: shot("o02_em_ordem"), 300),
+    # another matéria keeps its wheel, and coming back shows the order again
+    (lambda: pick_cat_named("Direito Civil"), 1300),
+    (lambda: report("a matéria with a draw", WHEEL_OR_ORDER), 300),
+    (lambda: pick_cat_named("Língua Portuguesa"), 1300),
+    (lambda: report("back to the matéria in order", WHEEL_OR_ORDER), 300),
+    (lambda: key(" "), 2200),  # nothing to spin: Space is Ler e estudar on the current topic
+    (lambda: report("after Space on a matéria in order"), 200),
+    (lambda: reading_state("reading, no cards yet"), 200),
+    (lambda: shot("o03_leitura_sem_cartoes"), 300),
+    (lambda: order_state("decks made by Ler e estudar"), 300),
+    (lambda: js("PE.readingIn(300)"), 1200),
+    (lambda: reading_state("time over, no cards"), 200),
+    (lambda: shot("o04_leitura_fim"), 300),
+    (lambda: key("enter"), 1800),
+    (lambda: report("back from the reading"), 200),
+    # Hoje: the matéria of the day brings its current topic
+    (lambda: js("PE.go('home')"), 1800),
+    (lambda: shot("o05_hoje"), 300),
+    (lambda: js("var m=document.getElementById('main'); m.scrollTop = m.scrollHeight;"), 500),
+    (lambda: shot("o05b_hoje_roleta"), 300),
+    # the cards arrive with the Roleta open: two in the topic's deck, one in a deck that only the
+    # import made. The page reads the counts again by itself.
+    (lambda: js("PE.go('roleta')"), 1800),
+    (add_portuguese_cards, 1500),
+    (lambda: order_state("cards imported"), 300),
+    (lambda: report("cards on the page", "JSON.stringify({now: document.querySelector('.order-cards').textContent, pills: [].map.call(document.querySelectorAll('.ro-list .ro-cards'), function(p){return p.textContent;})})"), 300),
+    (lambda: shot("o06_cartoes_no_topico"), 300),
+    (lambda: click('[data-act="order-study"]'), 2200),
+    (lambda: reading_state("reading with cards"), 200),
+    (lambda: shot("o07_leitura_com_cartoes"), 300),
+    (lambda: key("enter"), 2200),
+    (lambda: report("topic session"), 200),
+    (lambda: shot("o08_questao"), 300),
+    (lambda: answer(False), 1600),
+    (lambda: shot("o09_questao_errada"), 300),
+    (lambda: key(" "), 1600),
+    *[(topic_step, 1200) for _ in range(8)],
+    (lambda: report("after the topic's cards"), 200),
+    (lambda: shot("o10_fim_dos_cartoes"), 300),
+    (lambda: click('.done [data-go="roleta"]'), 1800),
+    # Concluir tópico, Ctrl+Z, and again
+    (lambda: click('[data-act="order-done"]'), 1300),
+    (lambda: order_state("first topic finished"), 300),
+    (lambda: shot("o11_concluido"), 300),
+    (lambda: key("z", ctrlKey=True), 1300),
+    (lambda: order_state("after Ctrl+Z"), 300),
+    (lambda: click('[data-act="order-done"]'), 1300),
+    (lambda: click('.order-now [data-act="ro-detail"]'), 1000),
+    (lambda: type_note("Parei na seção 2.3, emprego do hífen"), 900),
+    (lambda: shot("o12_anotacao"), 300),
+    (lambda: key("Escape"), 1000),
+    (lambda: shot("o13_onde_parei"), 300),
+    (lambda: js("PE.go('home')"), 1800),
+    (lambda: shot("o14_hoje_com_baralho"), 300),
+    # Ler e estudar o tópico from the Hoje page: the reading, and Esc comes back to Hoje
+    (lambda: click('.day-matter [data-act="order-study"]'), 2200),
+    (lambda: reading_state("reading opened from Hoje"), 200),
+    (lambda: key("Escape"), 1500),
+    (lambda: report("back from the reading opened from Hoje"), 300),
+    (lambda: click('.day-matter [data-act="ro-open"]'), 1800),
+    (lambda: report("Abrir a ordem, from Hoje", "JSON.stringify({view: PE.state().view, order: PE.order()})"), 300),
+    (lambda: js("PE.go('materias')"), 1500),
+    (lambda: shot("o15_materias"), 300),
+    (lambda: open_row("Língua Portuguesa"), 1800),
+    (lambda: js("var m=document.getElementById('main'); m.scrollTop = m.scrollHeight;"), 500),
+    (lambda: shot("o16_materia"), 300),
+    (lambda: theme(True), 2000),
+    (lambda: js("PE.go('roleta')"), 1800),
+    (lambda: shot("o17_em_ordem_escuro"), 300),
+    (lambda: theme(False), 1500),
+    # a topic marked in the list, out of order: the place stays at the first one pending
+    (lambda: click_last('.ro-list [data-act="ro-toggle"]'), 1000),
+    (lambda: order_state("last topic marked in the list"), 300),
+    *[(lambda: click('[data-act="order-done"]'), 800) for _ in range(5)],
+    (lambda: order_state("every topic finished"), 300),
+    (lambda: shot("o18_ordem_concluida"), 300),
+    (lambda: click('.order-now [data-act="ro-reset"]'), 900),
+    (lambda: shot("o19_recomecar"), 300),
+    (lambda: click('[data-act="ask-ok"]'), 1300),
+    (lambda: order_state("after Recomeçar"), 300),
+    # back to the draw: the wheel returns
+    (lambda: click('[data-act="ro-mode"]:not([data-on])'), 1500),
+    (lambda: report("back to the draw", WHEEL_OR_ORDER), 300),
+    (lambda: shot("o20_de_volta_ao_sorteio"), 300),
+    (lambda: key(" "), 6200),
+    (lambda: shot("o21_sorteio_gira"), 300),
+    (lambda: mw.close(), 0),
+]
+if os.environ.get("PAINEL_SCENARIO") == "ordem":
+    STEPS = ORDEM
+
+
 def run(i=0):
     if i >= len(STEPS):
         return

@@ -37,7 +37,7 @@ from . import mobile
 from . import roleta as ro
 from . import stats, store, topics
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 READ_NO_ARTICLES = 10  # minutes to read a topic whose name cites no articles
 READ_MAX = 120  # the longest reading time
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
@@ -118,7 +118,11 @@ class Api:
 
     @staticmethod
     def _cat_counts(state: dict) -> dict[int, dict]:
-        return {c["deck"]: {**ro.counts(c["subs"]), "cat": c["id"], "name": c["name"]} for c in state["cats"] if c.get("deck")}
+        return {
+            c["deck"]: {**ro.counts(c["subs"]), "cat": c["id"], "name": c["name"], "ordered": ro.is_ordered(c)}
+            for c in state["cats"]
+            if c.get("deck")
+        }
 
     # ------------------------------------------------------------------ hoje
     def home(self) -> dict:
@@ -159,7 +163,41 @@ class Api:
                 node = nodes.get(did) if did else None
                 item["did"] = did
                 item["due"] = (node.new_count + node.learn_count + node.review_count) if node else 0
+        today = view["today"]
+        if today:
+            today["order"] = self._order_info(data, self._agenda_cat(data, today))
         return view
+
+    @staticmethod
+    def _agenda_cat(data: dict, item: dict) -> dict | None:
+        """The Roleta matéria of a day of the schedule: the one linked to the day's deck, or, before
+        the matéria has a deck, the only one whose name means the same."""
+        cats = data["roleta"]["cats"]
+        if item.get("did"):
+            linked = next((c for c in cats if c.get("deck") == item["did"]), None)
+            if linked:
+                return linked
+        want = agenda.key(item["name"])
+        same = [c for c in cats if want and agenda.key(c["name"]) == want]
+        return same[0] if len(same) == 1 and not same[0].get("deck") else None
+
+    def _order_info(self, data: dict, cat: dict | None) -> dict | None:
+        """For a matéria studied in order: how far it went and the topic to study now."""
+        if not cat or not ro.is_ordered(cat):
+            return None
+        info: dict[str, Any] = {"cat": cat["id"], "name": cat["name"], **ro.counts(cat["subs"]), "current": None}
+        now = ro.current_topic(cat)
+        if now:
+            sub, topic, n = now
+            info["current"] = {
+                "id": topic["id"],
+                "t": topic["t"],
+                "n": n,
+                "path": ro.path_of(cat, sub),
+                "note": topic.get("note") or "",
+                "cards": self._topic_info(data, topic["id"]).get("count", 0),
+            }
+        return info
 
     def agenda_save(self, start: str = "", days: list | None = None) -> dict:
         data = self._data()
@@ -194,6 +232,7 @@ class Api:
             "scope": ro.scope_name(cat) if cat else None,
             "counts": ro.counts(ro.scope_of(cat)[0]) if cat else None,
             "last": last,
+            "order": self._order_info(data, cat),
         }
 
     # ------------------------------------------------------------------ estudo
@@ -1056,12 +1095,16 @@ class Api:
             did = None
         return cat, sub, topic, did
 
-    def _topic_match(self, cat: dict, sub: dict, topic: dict, did: int, entries: list[dict] | None = None) -> dict:
-        """The topic's cards: the ones its name, law or tag finds, plus the ones in its own deck."""
+    def _topic_match(
+        self, cat: dict, sub: dict, topic: dict, did: int, entries: list[dict] | None = None, decks: dict[str, int] | None = None
+    ) -> dict:
+        """The topic's cards: the ones its name, law or tag finds, plus the ones in its own deck.
+
+        decks: every normal deck by name (see _deck_names), when many topics are matched in a row."""
         entries = entries if entries is not None else self._card_entries(did)
         names = [sub.get("name") or "", cat["name"], self.col.decks.name(did)]
         info = topics.topic_cards(topic["t"], topic.get("cards"), entries, names)
-        own_deck = self._topic_deck(topic)
+        own_deck = self._topic_deck(topic) or self._deck_by_path(cat, sub, topic, did, decks)
         if own_deck:
             inside = set(stats.subtree(self.col, own_deck))
             own = [e["cid"] for e in entries if e["home"] in inside and e["ok"]]
@@ -1101,6 +1144,17 @@ class Api:
     # ------------------------------------------------------------------ roleta: the topic's deck
     def _topic_deck(self, topic: dict) -> int | None:
         return self._normal_deck(topic["deck"]) if topic.get("deck") else None
+
+    def _deck_names(self) -> dict[str, int]:
+        return {d.name.casefold(): int(d.id) for d in self.col.decks.all_names_and_ids(include_filtered=False)}
+
+    def _deck_by_path(self, cat: dict, sub: dict, topic: dict, matter: int, decks: dict[str, int] | None = None) -> int | None:
+        """The deck Matéria::Subcategoria::Tópico when it is there already and the topic has no deck
+        linked: a card file imported with the deck column makes it before the panel does."""
+        name = "::".join([self.col.decks.name(matter), *ro.deck_parts(cat, sub, topic)])
+        if decks is not None:
+            return decks.get(name.casefold())
+        return self._normal_deck(self.col.decks.id_for_name(name))
 
     def _deck_path(self, did: int, matter: int) -> str:
         """The deck's name from the matéria down, as the Roleta writes paths."""
@@ -1187,10 +1241,11 @@ class Api:
         if not c or not did or not self.col.decks.get(did, default=False):
             return {"cat": cat, "counts": {}}
         entries = self._card_entries(did)
+        decks = self._deck_names()
         counts = {}
         for sub in c["subs"]:
             for topic in sub["topics"]:
-                info = self._topic_match(c, sub, topic, did, entries)
+                info = self._topic_match(c, sub, topic, did, entries, decks)
                 if info["mode"] != "none":
                     counts[topic["id"]] = {"n": len(info["cids"]), "ambiguous": bool(info.get("ambiguous"))}
         return {"cat": cat, "counts": counts}
@@ -1297,6 +1352,14 @@ class Api:
 
     def roleta_reset(self, cat: str | None = None) -> dict:
         return self._ro_change(lambda s: {"reset": ro.reset_scope(s, cat)}, undoable=True)
+
+    def roleta_order(self, cat: str, on: bool = True) -> dict:
+        """A matéria studied in order (no draw), or back to the draw."""
+        return self._ro_change(lambda s: {"ordered": ro.set_ordered(s, cat, bool(on))}, undoable=True)
+
+    def roleta_conclude(self, tid: str) -> dict:
+        """Concluir tópico, in a matéria studied in order: the next one becomes the current topic."""
+        return self._ro_change(lambda s: {"concluded": ro.conclude(s, tid)}, undoable=True)
 
     def roleta_note(self, tid: str, note: str) -> dict:
         return self._ro_change(lambda s: ro.set_note(s, tid, note))

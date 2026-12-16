@@ -637,6 +637,34 @@ tr.dragging { opacity: .45; }
 .ro-group .badge { margin-left: auto; }
 .ro-list > .ro-group:first-child { margin-top: 0; }
 
+/* 0.11: a matéria studied in order. The current topic takes the place of the wheel, and the list
+   is the order itself, numbered, with the place where the person is. */
+.ro-mode { flex: none; }
+.ro-mode button { font-size: 14.5px; }
+.ro-order { align-items: stretch; text-align: left; }
+.order-now { margin-top: 10px; padding: 18px 20px 20px; background: var(--sheet); border: 1px solid var(--form-soft); border-left: 4px solid var(--ink); border-radius: 6px; }
+.order-topic { font-family: var(--font-c); font-size: 28px; font-weight: 600; line-height: 1.2; margin: 0 0 6px; }
+.order-path { margin: 0 0 10px; color: var(--pencil); }
+.order-cards { margin: 10px 0 16px; }
+.order-empty { margin: 0; }
+.order-now .note-preview { margin: 10px 0 0; }
+.ro-order .ro-progress { width: 100%; margin-top: 18px; }
+.ro-order .ro-foot { justify-content: space-between; }
+.order-title { display: flex; align-items: center; gap: 4px; padding: 12px 16px 10px; border-bottom: 1px solid var(--form); }
+.order-title h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.ord-n { flex: none; width: 30px; padding-right: 2px; text-align: right; color: var(--pencil); font-size: 13.5px; }
+.ro-row.now { background: var(--wash); border-radius: 8px; border-top-color: transparent; box-shadow: inset 3px 0 0 var(--ink); }
+.ro-row.now + .ro-row { border-top-color: transparent; }
+.ro-row.now .ord-n { color: var(--ink); font-weight: 600; }
+.ro-row.now .ro-name { font-weight: 600; }
+.ro-row.now .ro-cards:not(.zero):not(.amb) { background: var(--sheet); }
+.order-topic + .actions { margin-top: 14px; }
+.ro-sub.here { color: var(--ink); font-weight: 600; }
+.topic.now .topic-name { font-weight: 600; }
+.topic.now .times { color: var(--ink); font-weight: 600; }
+.day-order { margin: -4px 0 12px; font-size: 17px; }
+.day-matter .note-preview { margin: -4px 0 12px; }
+
 /* notices */
 .toast-x {
   display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none;

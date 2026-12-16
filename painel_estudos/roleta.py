@@ -12,6 +12,10 @@ drawn, the next spin puts them all back. The panel adds the Anki deck of each ma
 (``deck``, ``deck_manual``), how many times each topic was drawn (``times``) and, when the person
 set it, how to find a topic's cards (``cards``: a law or a tag, see topics.py).
 
+A matéria can be studied in order instead (``ordered``: True): it has no draw, its topics are
+taken from the top of the list through all its subcategories, and ``seen`` is then the moment a
+topic was finished. Where the person is: the first topic not finished yet.
+
 No Anki imports here, so this module is tested on its own.
 """
 
@@ -117,6 +121,8 @@ def sanitize_cats(arr: Any) -> list[dict]:
             "deck_manual": bool(c.get("deck_manual")),
             "subs": [],
         }
+        if c.get("ordered") is True:  # kept only when on, so matérias with a draw stay as they were
+            cat["ordered"] = True
         sub_ids: dict[str, str] = {}
         for s in c.get("subs") if isinstance(c.get("subs"), list) else []:
             if not isinstance(s, dict):
@@ -262,10 +268,17 @@ def has_named_subs(cat: dict) -> bool:
     return any(s["name"] for s in cat["subs"])
 
 
+def is_ordered(cat: dict | None) -> bool:
+    """A matéria studied in order: no draw, the topics are taken from the top of the list."""
+    return bool(cat and cat.get("ordered"))
+
+
 def scope_of(cat: dict | None) -> tuple[list[dict], bool]:
     """The subcategories being spun, and whether that is all of the matéria."""
     if not cat or not cat["subs"]:
         return [], False
+    if is_ordered(cat):  # the order runs through the whole matéria, whatever was selected before
+        return cat["subs"], len(cat["subs"]) > 1
     if len(cat["subs"]) > 1 and (cat.get("sel") == "_all" or not any(s["id"] == cat.get("sel") for s in cat["subs"])):
         return cat["subs"], True
     sub = next((s for s in cat["subs"] if s["id"] == cat.get("sel")), cat["subs"][0])
@@ -329,6 +342,8 @@ def spin(state: Roleta, cat_id: str | None = None, exclude: str | None = None, r
     cat = find_cat(state, cat_id) or cur_cat(state)
     if not cat:
         raise RoletaError("Importe ou crie uma matéria antes de girar.")
+    if is_ordered(cat):
+        raise RoletaError(f"{cat['name']} é estudada em ordem, sem sorteio.")
     subs, _everything = scope_of(cat)
     items = items_of(subs)
     if not items:
@@ -363,6 +378,8 @@ def again(state: Roleta, tid: str, rng: random.Random | None = None) -> dict:
     if not found:
         raise RoletaError("Esse tópico não está mais na roleta.")
     cat, _sub, topic, _i = found
+    if is_ordered(cat):
+        raise RoletaError(f"{cat['name']} é estudada em ordem, sem sorteio.")
     topic["seen"] = None
     if topic.get("times"):
         topic["times"] -= 1
@@ -392,6 +409,44 @@ def reset_scope(state: Roleta, cat_id: str | None = None) -> int:
             n += 1
     state["last"] = None
     return n
+
+
+# ------------------------------------------------------------------ in order (no draw)
+def set_ordered(state: Roleta, cat_id: str, on: bool) -> bool:
+    """Turns the order on or off for a matéria. What was seen stays: in order, it counts as finished."""
+    cat = find_cat(state, cat_id)
+    if not cat:
+        raise RoletaError("Essa matéria não está mais na roleta.")
+    if on:
+        cat["ordered"] = True
+    else:
+        cat.pop("ordered", None)
+    state["ui"]["cat"] = cat["id"]
+    return is_ordered(cat)
+
+
+def current_topic(cat: dict) -> tuple[dict, dict, int] | None:
+    """Where the person is in a matéria studied in order: the first topic not finished yet,
+    as (subcategory, topic, position counted from 1). None when all are finished or there are none."""
+    for n, (sub, topic) in enumerate(items_of(cat["subs"]), 1):
+        if not topic["seen"]:
+            return sub, topic, n
+    return None
+
+
+def conclude(state: Roleta, tid: str, now: int | None = None) -> dict:
+    """Finishes a topic. Returns its name and the topic that comes next in the matéria
+    ({"done", "next", "next_id", "all"}); finishing it again changes nothing."""
+    found = find_topic(state, tid)
+    if not found:
+        raise RoletaError("Esse tópico não está mais na roleta.")
+    cat, _sub, topic, _i = found
+    if not topic["seen"]:
+        topic["seen"] = now or now_ms()
+        topic["times"] = int(topic.get("times") or 0) + 1
+    state["ui"]["cat"] = cat["id"]
+    nxt = current_topic(cat)
+    return {"done": topic["t"], "next": nxt[1]["t"] if nxt else None, "next_id": nxt[1]["id"] if nxt else None, "all": nxt is None}
 
 
 # ------------------------------------------------------------------ editing topics

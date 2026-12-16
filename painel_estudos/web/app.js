@@ -527,7 +527,7 @@
     [
       "Roleta",
       [
-        ["Espaço", "gira"],
+        ["Espaço", "gira; numa matéria em ordem, abre o tópico atual"],
         ["Enter", "no campo Novo tópico, adiciona"],
       ],
     ],
@@ -687,7 +687,10 @@
 
   const NO_DECKS = `<div class="empty"><p>Nenhum baralho encontrado.</p><p class="muted">Importe seus cartões com Importar arquivo, no menu ao lado.</p></div>`;
 
-  const roletaLine = (r) => (r ? `<div class="muted sub-line">Roleta: ${r.seen} de ${r.total} tópicos vistos neste ciclo</div>` : "");
+  const roletaLine = (r) =>
+    r
+      ? `<div class="muted sub-line">${r.ordered ? `Em ordem: ${r.seen} de ${r.total} tópicos concluídos` : `Roleta: ${r.seen} de ${r.total} tópicos vistos neste ciclo`}</div>`
+      : "";
 
   // ---------------------------------------------------------------- Hoje
   async function viewHome() {
@@ -742,26 +745,45 @@
       ${foldSection(
         "h.roleta",
         "Roleta",
-        d.roleta.has ? `<span class="muted">${esc(d.roleta.scope)}: ${d.roleta.counts.seen} de ${d.roleta.counts.total} vistos neste ciclo</span>` : "",
+        d.roleta.has
+          ? `<span class="muted">${
+              d.roleta.order
+                ? `${esc(d.roleta.order.name)}, em ordem: ${d.roleta.order.seen} de ${d.roleta.order.total} concluídos`
+                : `${esc(d.roleta.scope)}: ${d.roleta.counts.seen} de ${d.roleta.counts.total} vistos neste ciclo`
+            }</span>`
+          : "",
         roletaToday(d.roleta)
       )}
     </div>`);
     animate(document.querySelector(".goal-bubbles"), "fill");
   }
 
-  // The matéria of the day, from the two-week schedule (Ajustes, Cronograma).
+  // The matéria of the day, from the two-week schedule (Ajustes, Cronograma). A matéria studied
+  // in order (Roleta, Em ordem) brings its current topic along.
   function agendaToday(a) {
     const nextLine = a.next ? `<p class="day-next muted">${esc(cap(a.next_when || "depois"))}: ${esc(a.next.name)}</p>` : "";
     if (a.sunday) return `<div class="day-matter"><p class="day-label">Domingo livre</p>${nextLine}</div>`;
     if (!a.today) return `<div class="day-matter"><p class="day-label">Nada no cronograma para hoje</p>${nextLine}</div>`;
     const t = a.today;
+    const o = t.order;
+    const topic = o && o.current;
+    const orderBtn = (primary) =>
+      topic ? `<button class="btn ${primary ? "primary" : ""}" data-act="order-study" data-tid="${esc(topic.id)}">Ler e estudar o tópico</button>` : "";
+    const orderLink = o ? `<button class="link" data-act="ro-open" data-cat="${esc(o.cat)}">Abrir a ordem</button>` : "";
     let act;
-    if (!t.did) act = `<span class="muted">Nenhum baralho com esse nome. Mude o nome em Ajustes, Cronograma, ou crie o baralho.</span><button class="link" data-go="ajustes">Abrir Ajustes</button>`;
-    else if (t.due) act = `<button class="btn primary" data-act="study" data-did="${t.did}">Estudar ${esc(t.name)}</button><span class="muted">${plural(t.due, "cartão", "cartões")} para hoje</span>`;
-    else act = `<span class="muted">Os cartões dessa matéria estão em dia.</span><button class="link" data-go="materia" data-did="${t.did}">Abrir a matéria</button>`;
+    if (!t.did && !o) act = `<span class="muted">Nenhum baralho com esse nome. Mude o nome em Ajustes, Cronograma, ou crie o baralho.</span><button class="link" data-go="ajustes">Abrir Ajustes</button>`;
+    else if (!t.did) act = `${orderBtn(true)}${orderLink}`; // the matéria gets its deck when its first topic is studied
+    else if (t.due) act = `<button class="btn primary" data-act="study" data-did="${t.did}">Estudar ${esc(t.name)}</button><span class="muted">${plural(t.due, "cartão", "cartões")} para hoje</span>${orderBtn(false)}${orderLink}`;
+    else act = `${topic ? orderBtn(true) : `<span class="muted">Os cartões dessa matéria estão em dia.</span>`}${orderLink}<button class="link" data-go="materia" data-did="${t.did}">Abrir a matéria</button>`;
     return `<div class="day-matter"><p class="day-label">Matéria do dia, semana ${t.week}</p>
-      <p class="day-name">${esc(t.name)}</p>
+      <p class="day-name">${esc(t.name)}</p>${orderDay(o)}
       <div class="actions">${act}</div>${nextLine}</div>`;
+  }
+
+  function orderDay(o) {
+    if (!o || !o.total) return "";
+    if (!o.current) return `<p class="day-order">Em ordem: os ${o.total} tópicos estão concluídos.</p>`;
+    return `<p class="day-order">Em ordem, tópico ${o.current.n} de ${o.total}: <strong>${esc(o.current.t)}</strong></p>${o.current.note ? `<p class="note-preview">${esc(o.current.note)}</p>` : ""}`;
   }
 
   function agendaGrid(a) {
@@ -783,6 +805,19 @@
       return `<div class="empty"><p>A roleta está vazia.</p>
         <p class="muted">Na página Roleta, cole o bloco JSON da skill exportar-roleta ou um backup da sua Roleta de Estudos.</p>
         <button class="btn" data-go="roleta">Abrir a Roleta</button></div>`;
+    }
+    if (r.order) {
+      // the matéria open in the Roleta is studied in order: its current topic, no draw
+      const o = r.order;
+      const cur = o.current;
+      return `<div class="draw">
+      ${
+        cur
+          ? `<p class="draw-where">Em ordem, tópico ${cur.n} de ${o.total}: ${esc(cur.path)}</p><p class="draw-topic">${esc(cur.t)}</p>${cur.note ? `<p class="note-preview">${esc(cur.note)}</p>` : ""}`
+          : `<p class="draw-empty muted">${o.total ? `Os ${o.total} tópicos de ${esc(o.name)} estão concluídos.` : `${esc(o.name)} ainda não tem tópicos.`}</p>`
+      }
+      <div class="actions">${cur ? `<button class="btn primary" data-act="order-study" data-tid="${esc(cur.id)}">Ler e estudar o tópico</button>` : ""}<button class="btn" data-go="roleta">Abrir a ordem</button></div>
+    </div>`;
     }
     const last = r.last;
     const when = last ? fmtWhen(last.seen) : "";
@@ -1134,7 +1169,8 @@
       : `${r.minutes} min: o nome do tópico não cita artigos`;
     S.reading = { r, from, basis, total, left: total, end: Date.now() + total, paused: false, done: false, timer: null };
     const arts = r.articles ? `${cap(r.arts_text)}${r.law_label ? ` · ${r.law_label}` : ""}` : "";
-    const start = r.cards ? (r.cards === 1 ? "Começar a questão" : `Começar as ${r.cards} questões`) : "Começar as questões";
+    // a topic with no cards yet (in order, they come after the reading): the reading is all there is
+    const start = r.cards ? (r.cards === 1 ? "Começar a questão" : `Começar as ${r.cards} questões`) : "Encerrar a leitura";
     const app = appEl();
     app.className = "app focus";
     app.innerHTML = `<div class="study reading">
@@ -1144,7 +1180,7 @@
         ${soundButton()}
       </header>
       <div class="study-body"><div class="study-col reading-col">
-        <p class="kicker">Leitura antes das questões</p>
+        <p class="kicker">${r.cards ? "Leitura antes das questões" : "Leitura do tópico"}</p>
         <h1 class="read-topic">${esc(r.title)}</h1>
         ${arts ? `<p class="read-arts">${esc(arts)}</p>` : ""}
         <div class="read-clock"><span class="num" id="read-time" role="timer" aria-live="off">${clock(total)}</span></div>
@@ -1180,7 +1216,7 @@
       rd.timer = null;
       document.querySelector(".reading").classList.add("is-done");
       const basis = document.getElementById("read-basis");
-      if (basis) basis.textContent = "Tempo de leitura encerrado. Hora das questões.";
+      if (basis) basis.textContent = rd.r.cards ? "Tempo de leitura encerrado. Hora das questões." : "Tempo de leitura encerrado.";
       for (const id of ["read-pause", "read-minus"]) {
         const b = document.getElementById(id);
         if (b) b.disabled = true;
@@ -1373,16 +1409,20 @@
 
   function roletaTopics(cat) {
     const named = cat.subs.some((s) => s.name);
+    const ordered = isOrdered(cat);
+    const cur = ordered ? currentOf(cat) : null;
     return cat.subs
       .map((sub) => {
         const list = `<ul class="topics">${sub.topics
-          .map(
-            (t) => `<li class="topic">
-              <button class="topic-toggle" data-act="ro-toggle" data-tid="${esc(t.id)}" aria-pressed="${!!t.seen}" title="${t.seen ? "Voltar ao sorteio" : "Marcar como visto"}"><span class="bubble ${t.seen ? "full" : ""}"></span></button>
+          .map((t) => {
+            const now = !!cur && cur.t === t;
+            const when = now ? "tópico atual" : t.seen ? fmtWhen(t.seen) || (ordered ? "concluído" : "visto") : "";
+            return `<li class="topic ${now ? "now" : ""}">
+              <button class="topic-toggle" data-act="ro-toggle" data-tid="${esc(t.id)}" aria-pressed="${!!t.seen}" title="${seenTitle(ordered, t.seen)}"><span class="bubble ${t.seen ? "full" : ""}"></span></button>
               <span class="topic-name">${esc(t.t)}</span>
-              <span class="times">${t.seen ? esc(fmtWhen(t.seen) || "visto") : ""}</span>
-            </li>`
-          )
+              <span class="times">${esc(when)}</span>
+            </li>`;
+          })
           .join("")}</ul>`;
         if (!named) return list;
         const key = "s." + sub.id;
@@ -1431,7 +1471,7 @@
           ? foldSection(
               "m.roleta",
               "Roleta",
-              `<span class="muted">${r.counts.seen} de ${r.counts.total} tópicos vistos neste ciclo</span>`,
+              `<span class="muted">${r.cat.ordered ? `em ordem, ${r.counts.seen} de ${r.counts.total} tópicos concluídos` : `${r.counts.seen} de ${r.counts.total} tópicos vistos neste ciclo`}</span>`,
               `${roletaTopics(r.cat)}<div class="actions" style="margin-top:16px"><button class="btn" data-act="ro-open" data-cat="${esc(r.cat.id)}">Abrir na Roleta</button></div>`
             )
           : ""
@@ -1773,6 +1813,22 @@
   const roState = () => (S.ro ? S.ro.state : null);
   const subLabel = (s) => s.name || "Geral";
   const hasNamedSubs = (c) => c.subs.some((s) => s.name);
+  // A matéria studied in order has no draw: its topics are taken from the top of the list, and a
+  // topic "seen" is a topic finished.
+  const isOrdered = (cat) => !!(cat && cat.ordered);
+  const seenTitle = (ordered, seen) => (ordered ? (seen ? "Voltar para pendente" : "Marcar como concluído") : seen ? "Voltar ao sorteio" : "Marcar como visto");
+
+  // Where the person is in a matéria studied in order: the first topic not finished yet, with its
+  // subcategory and its number in the order (from 1).
+  function currentOf(cat) {
+    let n = 0;
+    for (const s of cat.subs)
+      for (const t of s.topics) {
+        n++;
+        if (!t.seen) return { t, s, n };
+      }
+    return null;
+  }
 
   function roCat() {
     const st = roState();
@@ -1782,6 +1838,7 @@
 
   function scopeOf(cat) {
     if (!cat || !cat.subs.length) return { subs: [], all: false };
+    if (isOrdered(cat)) return { subs: cat.subs, all: cat.subs.length > 1 }; // the order runs through the whole matéria
     if (cat.subs.length > 1 && (cat.sel === "_all" || !cat.subs.some((s) => s.id === cat.sel))) return { subs: cat.subs, all: true };
     const sub = cat.subs.find((s) => s.id === cat.sel) || cat.subs[0];
     return { subs: [sub], all: false };
@@ -2127,6 +2184,7 @@
     if (overlays.length || S.view !== "roleta") return;
     const cat = roCat();
     if (!cat) return toast("Importe ou crie uma matéria antes de girar.", { error: true });
+    if (isOrdered(cat)) return;
     if (!itemsOf(scopeOf(cat).subs).length) return toast("Adicione tópicos a esta seleção para girar.", { error: true });
     let res;
     try {
@@ -2221,53 +2279,115 @@
         <div class="actions"><button class="btn primary" data-act="ro-import">Importar tópicos ou backup</button><button class="btn" data-act="ro-new">Criar matéria</button></div></div></div>`);
       return;
     }
-    page(`<div class="page wide">${head}
-      <div class="ro-toolbar">
-        <label class="inline">Matéria <select class="select" data-ro-cat>${st.cats
-          .map((c) => `<option value="${esc(c.id)}" ${c.id === cat.id ? "selected" : ""}>${esc(c.name)}</option>`)
-          .join("")}</select></label>
-        <button class="btn quiet" data-act="ro-org">Organizar</button>
-        <button class="btn quiet" data-act="ro-new">Nova matéria</button>
-      </div>
-      <div class="chips" id="ro-chips"></div>
-      <div class="ro-layout">
-        <section class="ro-stage" aria-label="Roleta">
+    const ordered = isOrdered(cat);
+    const mode = `<div class="seg ro-mode" role="group" aria-label="Como estudar esta matéria">
+          <button class="${ordered ? "" : "on"}" data-act="ro-mode" aria-pressed="${!ordered}" title="Sorteia um tópico, sem repetir até o ciclo acabar">Sorteio</button>
+          <button class="${ordered ? "on" : ""}" data-act="ro-mode" data-on="1" aria-pressed="${ordered}" title="Segue a lista de tópicos de cima para baixo, sem sorteio">Em ordem</button>
+        </div>`;
+    // in order, the current topic takes the place of the wheel, and the list is the order itself
+    const stage = ordered
+      ? `<section class="ro-stage ro-order" aria-label="Estudo em ordem">
+          <p class="ro-scope" id="ro-scope"></p>
+          <div class="order-now" id="order-now"></div>
+          <div class="ro-progress" id="ro-progress"></div>
+          <div class="ro-foot"><span class="muted" id="order-hint">Atalho: espaço abre o tópico atual</span><button class="link" data-act="ro-reset" id="ro-reset" hidden>Recomeçar a ordem</button></div>
+        </section>`
+      : `<section class="ro-stage" aria-label="Roleta">
           <p class="ro-scope" id="ro-scope"></p>
           <div class="ro-wheel-wrap" id="ro-wheel-wrap"><div class="ro-pointer" id="ro-pointer" aria-hidden="true"></div><canvas id="ro-wheel" role="img" aria-label="Roleta"></canvas></div>
           <div class="ro-ticker" id="ro-ticker" aria-live="polite"><span id="ro-ticker-text"></span></div>
           <div class="ro-progress" id="ro-progress"></div>
           <button class="btn primary ro-spin" id="ro-spin" data-act="ro-spin">Girar</button>
           <div class="ro-foot"><span class="muted">Atalho: espaço</span><button class="link" data-act="ro-reset" id="ro-reset" hidden>Reiniciar ciclo</button></div>
-        </section>
-        <section class="ro-sheet" aria-label="Tópicos">
-          <div class="tabs" role="tablist">
+        </section>`;
+    const sheetTop = ordered
+      ? `<div class="order-title"><h2>Ordem de estudo</h2><span class="badge" id="ro-list-n"></span></div>`
+      : `<div class="tabs" role="tablist">
             <button class="tab" data-act="ro-tab" data-tab="hist" role="tab">Histórico <span class="badge" id="ro-hist-n"></span></button>
             <button class="tab" data-act="ro-tab" data-tab="list" role="tab">Tópicos <span class="badge" id="ro-list-n"></span></button>
-          </div>
+          </div>`;
+    page(`<div class="page wide">${head}
+      <div class="ro-toolbar">
+        <label class="inline">Matéria <select class="select" data-ro-cat>${st.cats
+          .map((c) => `<option value="${esc(c.id)}" ${c.id === cat.id ? "selected" : ""}>${esc(c.name)}</option>`)
+          .join("")}</select></label>
+        ${mode}
+        <button class="btn quiet" data-act="ro-org">Organizar</button>
+        <button class="btn quiet" data-act="ro-new">Nova matéria</button>
+      </div>
+      <div class="chips" id="ro-chips"></div>
+      <div class="ro-layout">
+        ${stage}
+        <section class="ro-sheet" aria-label="Tópicos">
+          ${sheetTop}
           <div id="ro-panel"></div>
         </section>
       </div></div>`);
-    sizeWheel();
-    if (document.fonts && document.fonts.load) document.fonts.load("600 14px " + WHEEL_FONT).then(() => {
-        clearTextCaches(); // measured with a fallback font until now
-        drawWheel();
-      }).catch(() => {});
+    if (!ordered) {
+      sizeWheel();
+      if (document.fonts && document.fonts.load) document.fonts.load("600 14px " + WHEEL_FONT).then(() => {
+          clearTextCaches(); // measured with a fallback font until now
+          drawWheel();
+        }).catch(() => {});
+    }
     refreshRoleta();
+    if (ordered) showCurrentRow();
+  }
+
+  // The current topic of a matéria studied in order, where the wheel would be.
+  function renderOrderNow(cat) {
+    const box = document.getElementById("order-now");
+    if (!box) return;
+    const total = itemsOf(cat.subs).length;
+    const cur = currentOf(cat);
+    const hint = document.getElementById("order-hint");
+    if (hint) hint.hidden = !cur;
+    if (!total) {
+      box.innerHTML = `<p class="kicker">Em ordem</p><p class="order-empty muted">Esta matéria ainda não tem tópicos. Adicione ao lado, ou use Importar e backup.</p>`;
+      return;
+    }
+    if (!cur) {
+      box.innerHTML = `<p class="kicker">Ordem concluída</p><h2 class="order-topic">Os ${total} tópicos estão concluídos</h2>
+        <div class="actions"><button class="btn primary" data-act="ro-reset">Recomeçar a ordem</button></div>`;
+      return;
+    }
+    const counts = S.roCounts && S.roCounts.cat === cat.id ? S.roCounts.counts : null;
+    if (!counts && cat.deck) loadCardCounts(cat.id);
+    const c = counts && counts[cur.t.id];
+    const cards = c && c.n ? `${plural(c.n, "cartão", "cartões")} neste tópico.` : "Ainda sem cartões neste tópico.";
+    box.innerHTML = `<p class="kicker">Tópico atual, ${cur.n} de ${total}</p>
+      <h2 class="order-topic">${esc(cur.t.t)}</h2>
+      ${hasNamedSubs(cat) ? `<p class="order-path">${esc(subLabel(cur.s))}</p>` : ""}
+      ${cur.t.note ? `<p class="note-preview">${esc(cur.t.note)}</p>` : ""}
+      <p class="order-cards muted small">${cards}</p>
+      <div class="actions"><button class="btn primary" data-act="order-study" data-tid="${esc(cur.t.id)}" title="Espaço">Ler e estudar</button>
+      <button class="btn" data-act="order-done" data-tid="${esc(cur.t.id)}">Concluir tópico</button>
+      <button class="btn quiet" data-act="ro-detail" data-tid="${esc(cur.t.id)}">${cur.t.note ? "Ver anotação" : "Anotar"}</button></div>`;
+  }
+
+  // In order, the list opens where the person is.
+  function showCurrentRow() {
+    const list = document.querySelector("#ro-panel .ro-list");
+    const now = list && list.querySelector(".ro-row.now");
+    if (now) list.scrollTop = Math.max(0, now.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 90);
   }
 
   function refreshRoleta(opts = {}) {
     const cat = roCat();
-    if (!cat || !document.getElementById("ro-wheel")) return;
+    if (!cat || !document.getElementById("ro-panel")) return;
+    const ordered = isOrdered(cat);
+    // drawn for the other way of studying (the wheel or the order): the page is made again
+    if (ordered === !!document.getElementById("ro-wheel")) return renderRoleta();
     const sc = scopeOf(cat);
     const items = itemsOf(sc.subs);
     const hide = (t) => t.id === WHEEL.hideId;
     const seen = items.reduce((k, it) => k + (it.t.seen && !hide(it.t) ? 1 : 0), 0);
-    document.getElementById("ro-scope").textContent = scopeName(cat);
+    document.getElementById("ro-scope").textContent = ordered ? `${cat.name}, em ordem` : scopeName(cat);
     const select = document.querySelector("[data-ro-cat]");
     if (select) select.value = cat.id;
-    // subcategory chips with their progress
+    // subcategory chips with their progress (in order there is nothing to choose)
     const chips = document.getElementById("ro-chips");
-    if (!hasNamedSubs(cat)) chips.innerHTML = "";
+    if (ordered || !hasNamedSubs(cat)) chips.innerHTML = "";
     else {
       const chip = (sel, label, list) => {
         const its = itemsOf(list);
@@ -2279,25 +2399,30 @@
     }
     const progress = document.getElementById("ro-progress");
     const pcts = items.length ? Math.round((seen / items.length) * 100) : 0;
-    progress.innerHTML = `<div class="prog-text"><span>${seen} de ${items.length} vistos neste ciclo</span><span>${items.length - seen} no sorteio</span></div><div class="bar"><div class="bar-fill" style="width:${pcts}%"></div></div>`;
-    document.getElementById("ro-reset").hidden = !seen || !!WHEEL.spin;
-    const spinBtn = document.getElementById("ro-spin");
-    if (spinBtn && !WHEEL.spin) spinBtn.textContent = "Girar";
-    if (!WHEEL.spin) setTicker(idleTicker(items), false);
-    document.getElementById("ro-hist-n").textContent = String(seen);
+    progress.innerHTML = `<div class="prog-text"><span>${seen} de ${items.length} ${ordered ? "concluídos" : "vistos neste ciclo"}</span><span>${items.length - seen} ${ordered ? "pela frente" : "no sorteio"}</span></div><div class="bar"><div class="bar-fill" style="width:${pcts}%"></div></div>`;
+    // with the whole order finished, Recomeçar is the button of the current topic's box
+    document.getElementById("ro-reset").hidden = !seen || !!WHEEL.spin || (ordered && seen === items.length);
     document.getElementById("ro-list-n").textContent = String(items.length);
-    document.querySelectorAll(".ro-sheet .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === S.roTab)));
+    if (ordered) renderOrderNow(cat);
+    else {
+      const spinBtn = document.getElementById("ro-spin");
+      if (spinBtn && !WHEEL.spin) spinBtn.textContent = "Girar";
+      if (!WHEEL.spin) setTicker(idleTicker(items), false);
+      document.getElementById("ro-hist-n").textContent = String(seen);
+      document.querySelectorAll(".ro-sheet .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === S.roTab)));
+    }
     if (opts.lists !== false) renderPanel();
-    sizeWheel(); // the chips row comes and goes with the matéria, which moves the wheel
+    if (!ordered) sizeWheel(); // the chips row comes and goes with the matéria, which moves the wheel
   }
 
   function renderPanel() {
     const cat = roCat();
     const panel = document.getElementById("ro-panel");
     if (!cat || !panel) return;
+    const ordered = isOrdered(cat);
     const sc = scopeOf(cat);
     const items = itemsOf(sc.subs);
-    if (S.roTab === "hist") {
+    if (!ordered && S.roTab === "hist") {
       const seenItems = items.filter((it) => it.t.seen).sort((a, b) => a.t.seen - b.t.seen);
       if (!seenItems.length) {
         panel.innerHTML = `<div class="empty"><p>Nada sorteado neste ciclo.</p><p class="muted">Gire a roleta. Os tópicos sorteados aparecem aqui, do mais recente para o mais antigo.</p></div>`;
@@ -2328,27 +2453,37 @@
     const seg = [
       ["all", "Tudo"],
       ["pending", "Pendentes"],
-      ["seen", "Vistos"],
+      ["seen", ordered ? "Concluídos" : "Vistos"],
     ]
       .map(([f, label]) => `<button class="${S.roFilter === f ? "on" : ""}" data-act="ro-filter" data-f="${f}">${label}</button>`)
       .join("");
     const counts = S.roCounts && S.roCounts.cat === cat.id ? S.roCounts.counts : null;
     if (!counts && cat.deck) loadCardCounts(cat.id);
     const grouped = sc.all && cat.subs.length > 1;
-    const row = (t, s) => `<div class="ro-row">
-          <button class="topic-toggle" data-act="ro-toggle" data-tid="${esc(t.id)}" aria-pressed="${!!t.seen}" title="${t.seen ? "Voltar ao sorteio" : "Marcar como visto"}"><span class="bubble ${t.seen ? "full" : ""}"></span></button>
+    // in order: each topic's number, and where the person is
+    const cur = ordered ? currentOf(cat) : null;
+    const place = new Map(items.map((it, i) => [it.t.id, i + 1]));
+    const row = (t, s) => {
+      const now = !!cur && cur.t === t;
+      let under = sc.all && !grouped ? subLabel(s) : "";
+      if (ordered) under = now ? "você está aqui" : t.seen ? `concluído ${whenText(t.seen)}`.trim() : "";
+      return `<div class="ro-row ${now ? "now" : ""}">
+          ${ordered ? `<span class="ord-n num" title="Posição na ordem">${place.get(t.id)}</span>` : ""}
+          <button class="topic-toggle" data-act="ro-toggle" data-tid="${esc(t.id)}" aria-pressed="${!!t.seen}" title="${seenTitle(ordered, t.seen)}"><span class="bubble ${t.seen ? "full" : ""}"></span></button>
           <div class="ro-namebox"><input class="ro-name" data-rename="${esc(t.id)}" value="${esc(t.t)}" aria-label="Nome do tópico" title="${esc(t.t)}" spellcheck="false">${
-            sc.all && !grouped ? `<span class="ro-sub">${esc(subLabel(s))}</span>` : ""
+            under ? `<span class="ro-sub ${now ? "here" : ""}">${esc(under)}</span>` : ""
           }</div>
           ${cardsPill(counts, t)}
           <button class="icon-btn ${t.note ? "has" : ""}" data-act="ro-detail" data-tid="${esc(t.id)}" title="${t.note ? "Ver anotação" : "Anotar"}">${ICON.note}</button>
           <button class="icon-btn del" data-act="ro-remove" data-tid="${esc(t.id)}" title="Remover tópico">${ICON.trash}</button>
         </div>`;
+    };
     let rows = "";
     let group = null;
     for (const { t, s } of shown) {
       const key = "s." + s.id;
-      const closed = grouped && !q && isFolded(key);
+      // the group of the current topic stays open, so the place in the order is always in sight
+      const closed = grouped && !q && isFolded(key) && !(cur && cur.s === s && S.roFilter !== "seen");
       if (grouped && s !== group) {
         group = s;
         const n = shown.filter((it) => it.s === s).length;
@@ -2362,13 +2497,59 @@
         : "";
     const keep = document.activeElement && document.activeElement.id === "ro-search";
     panel.innerHTML = `<div class="ro-tools"><input class="input search" id="ro-search" type="search" placeholder="Buscar tópico ou anotação" value="${esc(S.roQuery)}" autocomplete="off"><div class="seg" role="group" aria-label="Filtro">${seg}</div></div>
-      <div class="ro-list">${rows || `<p class="muted pad">Nenhum tópico ${S.roQuery ? "encontrado" : "nesta seleção"}.</p>`}</div>
+      <div class="ro-list">${rows || `<p class="muted pad">Nenhum tópico ${S.roQuery ? "encontrado" : ordered ? "aqui" : "nesta seleção"}.</p>`}</div>
       <div class="ro-add">${addSub}<input class="input" id="ro-add-input" placeholder="Novo tópico" autocomplete="off"><button class="btn primary" data-act="ro-add">Adicionar</button></div>`;
     if (keep) {
       const input = document.getElementById("ro-search");
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
     }
+  }
+
+  // ---------------------------------------------------------------- roleta: in order
+  // Ler e estudar: the topic gets its deck first (Matéria::Subcategoria::Tópico), so the cards made
+  // for it land there, as with Estudar on a drawn topic. Then the reading, then its cards.
+  async function orderStudy(tid) {
+    if (S.busy) return;
+    let res;
+    try {
+      res = await roCall("roleta_topic_deck", { tid }, { refresh: false });
+    } catch (err) {
+      return;
+    }
+    S.roCounts = null;
+    const d = res.topic_deck;
+    if (d && d.created) toast(`Baralho criado: ${d.path}`);
+    studyTopic(tid);
+  }
+
+  // Concluir tópico: the next one in the list becomes the current topic.
+  async function orderDone(tid) {
+    let res;
+    try {
+      res = await roCall("roleta_conclude", { tid }, { refresh: false });
+    } catch (err) {
+      return;
+    }
+    const c = res.concluded;
+    play(c.all ? "cycle" : "mark");
+    if (S.view === "roleta") {
+      refreshRoleta();
+      showCurrentRow();
+    } else rerender();
+    toast(c.all ? `Concluído: ${c.done}. Era o último tópico da ordem.` : `Concluído: ${c.done}. Agora: ${c.next}.`, { action: { label: "Desfazer", fn: roUndo } });
+  }
+
+  async function setOrder(on) {
+    const cat = roCat();
+    if (!cat || isOrdered(cat) === on) return;
+    try {
+      await roCall("roleta_order", { cat: cat.id, on }, { refresh: false });
+    } catch (err) {
+      return;
+    }
+    renderRoleta();
+    toast(on ? `${cat.name} agora é estudada em ordem, sem sorteio.` : `${cat.name} voltou ao sorteio.`, { action: { label: "Desfazer", fn: roUndo } });
   }
 
   // ---------------------------------------------------------------- roleta: dialogs
@@ -2378,11 +2559,15 @@
     const result = mode === "result";
     const when = fmtWhen(f.topic.seen);
     const deck = f.cat.deck;
+    const ordered = isOrdered(f.cat);
+    const status = ordered
+      ? f.topic.seen ? `Concluído ${whenText(f.topic.seen)}`.trim() : "Pendente"
+      : f.topic.seen ? "Visto neste ciclo" + (when ? ", " + when : "") : "Pendente neste ciclo";
     const el = overlay(`<div class="dialog result-dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-topic">
       <p class="kicker">${result ? "Tópico sorteado" : "Tópico"}</p>
       <h2 class="res-topic" id="dlg-topic">${esc(f.topic.t)}</h2>
       <p class="res-path">${esc(pathOf(f.cat, f.sub))}</p>
-      ${!result ? `<p class="res-status">${f.topic.seen ? "Visto neste ciclo" + (when ? ", " + esc(when) : "") : "Pendente neste ciclo"}</p>` : ""}
+      ${!result ? `<p class="res-status">${esc(status)}</p>` : ""}
       ${result && info.cycleDone ? `<p class="res-cycle">Ciclo concluído: todos os tópicos desta seleção já saíram. No próximo giro eles voltam ao sorteio.</p>` : ""}
       <label class="field note-field"><span>Anotação</span><textarea class="note" data-note="${esc(f.topic.id)}" rows="3" placeholder="Artigos, súmulas, pontos a revisar">${esc(f.topic.note || "")}</textarea></label>
       <div class="topic-cards" id="topic-cards" aria-live="polite">${deck ? `<p class="muted small">Procurando os cartões deste tópico…</p>` : ""}</div>
@@ -2393,7 +2578,7 @@
             : `<button class="btn primary" data-act="dlg-close">Fechar</button>`
         }
         ${result && !info.cycleDone ? `<button class="btn" data-act="ro-again" data-tid="${esc(f.topic.id)}">Sortear outro</button>` : ""}
-        ${!result ? `<button class="btn" data-act="ro-toggle-dlg" data-tid="${esc(f.topic.id)}">${f.topic.seen ? "Voltar ao sorteio" : "Marcar como visto"}</button>` : ""}
+        ${!result ? `<button class="btn" data-act="ro-toggle-dlg" data-tid="${esc(f.topic.id)}">${seenTitle(ordered, f.topic.seen)}</button>` : ""}
         <span class="topic-study" id="topic-study">${deck ? `<button class="btn" data-act="study" data-did="${deck}">Estudar os cartões dessa matéria</button>` : ""}</span>
       </div>
       <div class="res-foot"><button class="link danger" data-act="ro-remove-dlg" data-tid="${esc(f.topic.id)}">Remover tópico</button></div>
@@ -2505,7 +2690,9 @@
       .then((res) => {
         S.roCounts = res;
         const cat = roCat();
-        if (S.view === "roleta" && S.roTab === "list" && cat && cat.id === res.cat) renderPanel();
+        if (S.view !== "roleta" || !cat || cat.id !== res.cat) return;
+        if (isOrdered(cat)) renderOrderNow(cat);
+        if (S.roTab === "list" || isOrdered(cat)) renderPanel();
       })
       .catch(() => {})
       .finally(() => {
@@ -2843,6 +3030,9 @@ Regência verbal`;
     },
     // roleta
     "ro-spin": () => roSpin(),
+    "ro-mode": (t) => setOrder(!!t.dataset.on),
+    "order-study": (t) => orderStudy(t.dataset.tid),
+    "order-done": (t) => orderDone(t.dataset.tid),
     "ro-again": (t) => {
       const tid = t.dataset.tid;
       closeAllOverlays();
@@ -2908,7 +3098,11 @@ Regência verbal`;
       if (el && el._submit) el._submit();
     },
     "ro-study-topic": (t) => studyTopic(t.dataset.tid),
-    "read-start": () => S.reading && guarded(() => beginTopic(S.reading.r.tid, S.reading.from)),
+    "read-start": () => {
+      if (!S.reading) return;
+      if (!S.reading.r.cards) return ACTIONS["read-back"]();
+      guarded(() => beginTopic(S.reading.r.tid, S.reading.from));
+    },
     "read-back": () => {
       const back = (S.reading && S.reading.from) || "home";
       stopReading();
@@ -2955,11 +3149,17 @@ Regência verbal`;
       const cat = roCat();
       if (!cat) return;
       const n = countSeen(itemsOf(scopeOf(cat).subs));
-      const ok = await ask({ title: "Reiniciar o ciclo?", msg: `${plural(n, "tópico visto", "tópicos vistos")} em ${scopeName(cat)} ${n === 1 ? "volta" : "voltam"} ao sorteio.`, ok: "Reiniciar" });
+      const ordered = isOrdered(cat);
+      const ok = await ask(
+        ordered
+          ? { title: "Recomeçar a ordem?", msg: `${plural(n, "tópico concluído", "tópicos concluídos")} de ${cat.name} ${n === 1 ? "volta a ficar pendente" : "voltam a ficar pendentes"}, e a ordem recomeça do primeiro. Os cartões não mudam.`, ok: "Recomeçar" }
+          : { title: "Reiniciar o ciclo?", msg: `${plural(n, "tópico visto", "tópicos vistos")} em ${scopeName(cat)} ${n === 1 ? "volta" : "voltam"} ao sorteio.`, ok: "Reiniciar" }
+      );
       if (!ok) return;
       await roCall("roleta_reset", { cat: cat.id }).catch(() => {});
       play("reset");
-      toast("Ciclo reiniciado.", { action: { label: "Desfazer", fn: roUndo } });
+      if (ordered) showCurrentRow();
+      toast(ordered ? "Ordem recomeçada." : "Ciclo reiniciado.", { action: { label: "Desfazer", fn: roUndo } });
     },
     "ro-open": (t) => roCall("roleta_select", { cat: t.dataset.cat }, { refresh: false }).then(() => go("roleta")).catch(() => {}),
     "ro-import": () => openImport(),
@@ -3135,7 +3335,12 @@ Regência verbal`;
         target.blur();
       } else if ((k === " " || k === "enter") && !typing && tag !== "button" && !ev.repeat && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
         ev.preventDefault();
-        roSpin();
+        const cat = roCat();
+        if (!isOrdered(cat)) roSpin();
+        else {
+          const cur = currentOf(cat);
+          if (cur) orderStudy(cur.t.id);
+        }
       }
       return;
     }
@@ -3220,13 +3425,24 @@ Regência verbal`;
         S.roCounts = null;
         if (S.view === "study") {
           if (e.note_text) rerender();
-        } else if (S.view !== "done" && S.view !== "roleta") rerender();
+        } else if (S.view === "roleta") {
+          // the page stays as it is (a name may be half typed in the list); only what is on show is drawn again
+          const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest("#ro-panel");
+          if (!WHEEL.spin && !overlays.length && !typing) refreshRoleta();
+        } else if (S.view !== "done") rerender();
       } else if (e.type === "refresh") {
         if (S.view !== "study") rerender();
       }
     },
     go,
     state: () => ({ view: S.view, phase: S.phase, mode: S.card && S.card.mode, spinning: !!WHEEL.spin, overlays: overlays.length, reason: S.reason, deck: S.card && S.card.deck }),
+    // for the test run: the matéria open in the Roleta, when it is studied in order
+    order: () => {
+      const cat = roCat();
+      if (!isOrdered(cat)) return null;
+      const cur = currentOf(cat);
+      return { cat: cat.name, n: cur ? cur.n : 0, topic: cur ? cur.t.t : null, total: itemsOf(cat.subs).length };
+    },
     topic: (tid) => openTopicDialog(tid, "detail"),
     renderSound,
     sounds: () => Object.keys(SOUNDS),
