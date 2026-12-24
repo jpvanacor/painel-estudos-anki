@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-VERSION = 2  # 2: Modo voz
+VERSION = 3  # 2: Modo voz; 3: "Quer que eu explique ou seguimos?" no verso
 HERE = Path(__file__).parent / "celular"
 START_RE = re.compile(r"<!-- painel-estudos:celular v(\d+) -->")
 BLOCK_RE = re.compile(r"(?:\n\n)?<!-- painel-estudos:celular v\d+ -->.*?<!-- /painel-estudos:celular -->", re.S)

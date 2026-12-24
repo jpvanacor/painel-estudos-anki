@@ -44,10 +44,11 @@ Extensão do Anki que troca a janela principal por uma interface de estudo para 
   - No AnkiDroid, tocar numa opção vira o cartão. O verso mostra se você acertou, risca a troca dos itens ERRADO e traz as notas do mesmo jeito do painel: errou, Continuar, que dá De novo; acertou, Difícil, Bom ou Fácil.
   - **Modo voz**: o botão 🎤 Modo voz, no alto do cartão, faz o AnkiDroid ler o cartão em voz alta e ouvir a resposta, cartão após cartão, sem tocar na tela. Fica ligado durante a sessão de estudo, até você dizer "parar" ou tocar em Parar.
     - Na frente: "certo" ou "errado"; "letra A" (ou "alternativa B", "a segunda"); nos outros cartões, "mostrar". Nos cartões de omissão de palavras, a lacuna é lida como "lacuna".
-    - No verso, ele diz se você acertou, o gabarito e, nos itens ERRADO, o que a lei diz. Errou: "continuar", que dá De novo. Acertou: "difícil", "bom" ou "fácil". Nos outros cartões: "errei", "difícil", "bom" ou "fácil".
+    - No verso, ele diz se você acertou, o gabarito e, nos itens ERRADO, o que a lei diz. Depois pergunta "Quer que eu explique ou seguimos?": "explica" (ou "sim") lê a explicação do verso, e "seguimos" (ou "não") vai para o próximo cartão. Errou: seguir dá De novo. Acertou: seguir dá Bom, e "difícil" ou "fácil" dão as outras notas.
+    - Depois da explicação, ele pergunta "Seguimos?" (se você errou) ou "Difícil, bom ou fácil?" (se acertou). No verso sem explicação, ele faz direto essa pergunta. Nos cartões sem opções: "errei", "difícil", "bom" ou "fácil".
     - A qualquer hora: "repete", "mais rápido", "mais devagar" e "parar". No verso, "explica" lê a explicação.
     - Nos três primeiros cartões ele também diz as palavras que valem; depois, só lê. Três respostas que ele não entende, ou cerca de um minuto de silêncio, pausam o Modo voz, e Continuar, no alto do cartão, volta a ouvir.
-    - Usa a voz e o reconhecimento de fala do próprio Android, pela API JavaScript do AnkiDroid. O AnkiDroid precisa da permissão do microfone, o Android precisa de uma voz em português para ler, e o reconhecimento de fala pode precisar de internet se o português não estiver baixado para uso offline. Para a tela não apagar no meio, ligue a opção do AnkiDroid que mantém a tela ligada.
+    - Usa a voz e o reconhecimento de fala do próprio Android, pela API JavaScript do AnkiDroid. A voz é a do motor de texto para fala padrão do Android, e o AnkiDroid não deixa o cartão escolher outra: para mudar a voz, troque o motor nas configurações do Android. Se o motor demora para começar a falar, como as vozes neurais que rodam no celular, o Modo voz tenta ler o cartão até três vezes antes de passar a ouvir. O AnkiDroid precisa da permissão do microfone, o Android precisa de uma voz em português para ler, e o reconhecimento de fala pode precisar de internet se o português não estiver baixado para uso offline. Para a tela não apagar no meio, ligue a opção do AnkiDroid que mantém a tela ligada.
   - Feito para a tela de estudo padrão do AnkiDroid. Na tela de estudo nova, que ainda é experimental, o verso mostra o resultado, a nota fica nos botões do próprio AnkiDroid e o Modo voz não aparece.
   - O código vai num bloco no fim da frente e do verso dos modelos de cartão que têm notas (todos, menos o de oclusão de imagem). O resto do modelo não muda, Desativar tira o bloco, e a mudança vai para o celular numa sincronização normal, sem sincronização completa. No Anki do computador os cartões ficam iguais.
   - Quem ativou numa versão anterior vê Atualizar em Ajustes: ele troca o bloco pela versão nova e põe o bloco nos outros modelos com notas.
@@ -65,7 +66,7 @@ Quem usava o Edital da versão 0.1 não perde nada: ao abrir a 0.2 ou mais nova,
 
 ## Instalar
 
-1. Na pasta [`versoes`](versoes), abra o arquivo da versão mais nova (hoje, `painel_estudos-0.11.0.ankiaddon`) e baixe pelo botão de download do GitHub.
+1. Na pasta [`versoes`](versoes), abra o arquivo da versão mais nova (hoje, `painel_estudos-0.12.0.ankiaddon`) e baixe pelo botão de download do GitHub.
 2. No Anki: Ferramentas, Extensões, Instalar de um arquivo. Escolha o arquivo e reinicie o Anki.
 
 Para atualizar, instale o arquivo novo do mesmo jeito. Se o celular estiver ativado e a versão nova trouxer um bloco novo, Ajustes mostra Atualizar; depois, sincronize o computador e então o celular. Se algo der errado, segure Shift enquanto abre o Anki: ele abre sem extensões.
