@@ -37,7 +37,7 @@ from . import mobile
 from . import roleta as ro
 from . import stats, store, topics
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 READ_NO_ARTICLES = 10  # minutes to read a topic whose name cites no articles
 READ_MAX = 120  # the longest reading time
 RATINGS = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}

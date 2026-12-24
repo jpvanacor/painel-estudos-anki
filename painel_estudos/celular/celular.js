@@ -14,7 +14,9 @@
  * Modo voz: o cartão é lido em voz alta (ankiTtsSpeak, da API de JavaScript do AnkiDroid) e a
  * resposta é ouvida (ankiSttStart; o que foi dito volta por window.ankiSttResult). Fica ligado
  * durante a sessão de estudo (sessionStorage), cartão após cartão, até dizer "parar" ou tocar em
- * Parar. Só na tela de estudo padrão, a que aceita a nota dada pelo cartão.
+ * Parar. Só na tela de estudo padrão, a que aceita a nota dada pelo cartão. No verso, depois do
+ * resultado, pergunta "Quer que eu explique ou seguimos?". A voz é a do motor padrão do Android:
+ * o AnkiDroid não deixa o cartão escolher outra.
  *
  * Este arquivo não pode ter chaves duplas seguidas: o Anki leria como campo do modelo.
  */
@@ -120,7 +122,7 @@
     a = squash(a);
     b = squash(b);
     if (!a || !b) return a || b;
-    return a + (/[.!?:;…,]$/.test(a) ? " " : ". ") + b;
+    return a + (/[.!?:;…,]["'”»)]*$/.test(a) ? " " : ". ") + b; // a quote after the period ends it too
   }
 
   // The same statement gives the same key on the front and on the back.
@@ -452,7 +454,10 @@
   var LANG = "pt-BR";
   var MAX_FAILS = 3;
   var MAX_SILENT = 10;
-  var voice = { on: false, side: null, info: null, listening: false, fails: 0, silent: 0, timer: null, bar: null, langs: {}, warned: false };
+  // A voice that runs on the phone (a neural one) can take a while to start on the first card.
+  var START_WAIT = 2500;
+  var START_TRIES = 3;
+  var voice = { on: false, side: null, info: null, listening: false, fails: 0, silent: 0, timer: null, bar: null, langs: {}, langBad: false, warned: false };
 
   // What the card says, as it should sound: no emoji, abbreviations of the law spelled out,
   // "05 (cinco)" read once.
@@ -517,8 +522,26 @@
       if (info.kind === "mc") return "letra " + info.letters.join(", ");
       return "mostrar";
     }
-    if (info.kind !== "basic" && info.choice) return info.right ? "difícil, bom ou fácil" : "continuar";
+    if (answered(info)) {
+      var offer = offering(info);
+      if (!info.right) return offer ? "explica ou seguimos" : "seguimos";
+      return offer ? "explica, seguimos, difícil ou fácil" : "difícil, bom, fácil ou seguimos";
+    }
     return "errei, difícil, bom ou fácil";
+  }
+
+  // C/E or a question, answered on the front: the back says the result and asks what's next.
+  function answered(info) {
+    return info.kind !== "basic" && !!info.choice;
+  }
+
+  // The explanation is offered until it has been read on this side.
+  function offering(info) {
+    return !info.explained && hasExplanation(info);
+  }
+
+  function gradePrompt(info) {
+    return info.right ? "Difícil, bom ou fácil?" : "Seguimos?";
   }
 
   function frontSpeech(info, prompt) {
@@ -529,6 +552,8 @@
     return joinSpeech(s, "Diga mostrar para ver a resposta.");
   }
 
+  // After the result: "Quer que eu explique ou seguimos?" when the back has an explanation; without
+  // one, the words that go on.
   function backSpeech(info, prompt) {
     var s;
     if (info.kind === "basic") s = speechOf(info.back);
@@ -538,12 +563,18 @@
       s += "Gabarito: " + g + ".";
       if (info.trap) s += " A lei diz " + info.trap.to + ", não " + info.trap.from + ".";
     }
+    if (answered(info)) {
+      if (!offering(info)) return joinSpeech(s, gradePrompt(info));
+      s = joinSpeech(s, "Quer que eu explique ou seguimos?");
+      return prompt && info.right ? joinSpeech(s, "Para outra nota, diga difícil ou fácil.") : s;
+    }
     if (prompt) s = joinSpeech(s, hint("a", info).replace(/^./, function (c) { return c.toUpperCase(); }) + "?");
     return s;
   }
 
   // The back without the gabarito line and the 🔁 line: what "explica" reads.
-  function explanation(info) {
+  function explanationLines(info) {
+    if (info.explainLines) return info.explainLines;
     var lines = [];
     for (var i = 0; i < info.back.length; i++) {
       var l = squash(info.back[i]);
@@ -551,6 +582,16 @@
       if (!lines.length && info.kind !== "basic" && (CE_ANS_RE.test(l) || /gabarito/i.test(l))) continue;
       lines.push(l);
     }
+    info.explainLines = lines;
+    return lines;
+  }
+
+  function hasExplanation(info) {
+    return explanationLines(info).length > 0;
+  }
+
+  function explanation(info) {
+    var lines = explanationLines(info);
     return lines.length ? speechOf(lines, info.kind === "mc") : "Não há explicação no verso deste cartão.";
   }
 
@@ -560,6 +601,9 @@
   var FASTER_RE = /\b(mais rapido|acelera|acelerar)\b/;
   var SLOWER_RE = /\b(mais devagar|mais lento|devagar)\b/;
   var EXPLAIN_RE = /\b(explica|explicar|explique|explicacao|comentario|fundamento|le o verso|leia o verso)\b/;
+  var NO_NEED_RE = /\b(nao precisa|sem explicacao|dispenso)\b/;
+  var ONWARD_RE = /\b(seguimos|seguir|segue|seguindo|siga|vamos|vamo|bora|proximo|proxima|continuar|continua|continue|avanca|avancar|passa|passar|pula|pular|vai|pode ir|adiante|em frente|ok|okay|beleza)\b/;
+  var YES_RE = /^(sim|quero|pode|claro|por favor)\b/;
   var SHOW_RE = /\b(mostrar|mostra|mostre|virar|vira|resposta|pronto|revelar)\b/;
   var LETTER_WORDS = { a: "A", ah: "A", b: "B", be: "B", bi: "B", c: "C", ce: "C", se: "C", d: "D", de: "D", e: "E", eh: "E" };
   var ORDINALS = { primeira: "A", segunda: "B", terceira: "C", quarta: "D", quinta: "E" };
@@ -585,15 +629,22 @@
       if (SHOW_RE.test(s)) return { type: "flip" };
       return null;
     }
-    if (EXPLAIN_RE.test(s)) return { type: "explain" };
-    if (info.kind !== "basic" && info.choice) {
+    var noNeed = NO_NEED_RE.test(s);
+    if (EXPLAIN_RE.test(s) && !noNeed) return { type: "explain" };
+    if (answered(info)) {
+      // "Quer que eu explique ou seguimos?": sim explains, não goes on; after the explanation, sim goes on
+      var offer = offering(info);
+      var onward = ONWARD_RE.test(s) || noNeed || (offer && /^(nao|nem)\b/.test(s));
+      var yes = YES_RE.test(s);
+      var n = info.right ? 3 : 1;
       if (!info.right) {
-        if (/\b(continuar|continua|proximo|proxima|seguir|segue|ok|okay|beleza|de novo|errei|bom|boa|facil|dificil|certo)\b/.test(s)) return { type: "grade", n: 1 };
-        return null;
+        if (onward || /\b(de novo|errei|bom|boa|facil|dificil|certo)\b/.test(s)) return { type: "grade", n: 1 };
+      } else {
+        if (/\bfacil\b/.test(s)) return { type: "grade", n: 4 };
+        if (/\bdificil\b/.test(s)) return { type: "grade", n: 2 };
+        if (onward || /\b(bom|boa|certo)\b/.test(s)) return { type: "grade", n: 3 };
       }
-      if (/\bfacil\b/.test(s)) return { type: "grade", n: 4 };
-      if (/\bdificil\b/.test(s)) return { type: "grade", n: 2 };
-      if (/\b(bom|boa|proximo|proxima|continuar|continua|seguir|segue|ok|okay|beleza|certo)\b/.test(s)) return { type: "grade", n: 3 };
+      if (yes) return offer ? { type: "explain" } : { type: "grade", n: n };
       return null;
     }
     if (/\b(errei|de novo|nao sabia|nao lembrei|esqueci|errado)\b/.test(s)) return { type: "grade", n: 1 };
@@ -667,22 +718,18 @@
       });
       return p;
     };
-    langOnce("tts", function () {
-      return a.ankiTtsSetLanguage(LANG).then(function (r) {
-        // below 0: Android has no Portuguese voice (or its data is missing)
-        if (r && typeof r.value === "number" && r.value < 0 && !voice.warned) {
-          voice.warned = true;
-          show("reading", "Sem voz em português no Android: instale nas configurações de texto para fala.");
-        }
-      });
-    })
-      .then(function () {
+    var prepare = function (again) {
+      return ttsLanguage(a, again).then(function () {
         return a.ankiTtsSetSpeechRate(rate());
-      })
+      });
+    };
+    prepare(false)
       .then(go)
       .then(
         function () {
-          waitQuiet(then, go);
+          waitQuiet(then, function () {
+            return prepare(true).then(go);
+          });
         },
         function () {
           if (then) then();
@@ -690,29 +737,56 @@
       );
   }
 
-  // Waits for the voice to start and then to stop. If it never starts (the voice can still be
-  // loading on the first card), says it once more.
+  // Once per side of the card. Below 0, Android has no Portuguese voice, or the voice engine had not
+  // started yet: it is asked again when the card is read again.
+  function ttsLanguage(a, again) {
+    if (again && voice.langBad) voice.langs.tts = null;
+    return langOnce("tts", function () {
+      return a.ankiTtsSetLanguage(LANG).then(function (r) {
+        voice.langBad = !!(r && typeof r.value === "number" && r.value < 0);
+      });
+    });
+  }
+
+  // The voice is speaking: if Android still says it has no Portuguese, say so on the bar.
+  function spoke() {
+    var a = api();
+    if (!voice.langBad || voice.warned || !a) return;
+    a.ankiTtsSetLanguage(LANG)
+      .then(function (r) {
+        voice.langBad = !!(r && typeof r.value === "number" && r.value < 0);
+        if (voice.langBad && !voice.warned) {
+          voice.warned = true;
+          show("reading", "Sem voz em português no Android: instale nas configurações de texto para fala.");
+        }
+      })
+      .catch(function () {});
+  }
+
+  // Waits for the voice to start and then to stop. If it doesn't start (the voice engine can still be
+  // starting on the first card), says it again, up to START_TRIES times.
   function waitQuiet(then, again) {
     var a = api();
     var t0 = Date.now();
     var quiet = 0;
     var heard = false;
-    var retried = false;
+    var tries = 1;
     (function poll() {
       if (!voice.on) return;
       a.ankiTtsIsSpeaking().then(
         function (r) {
           var speaking = !!(r && r.value);
           if (speaking) {
+            if (!heard) spoke();
             heard = true;
             quiet = 0;
           } else quiet++;
           var waited = Date.now() - t0;
-          if (!heard && waited > 1500 && !retried && again) {
-            retried = true;
+          if (!heard && waited > START_WAIT && again && tries < START_TRIES) {
+            tries++;
             t0 = Date.now();
             again();
-          } else if ((heard && quiet >= 2) || (!heard && waited > 1500) || waited > 180000) {
+          } else if ((heard && quiet >= 2) || (!heard && waited > START_WAIT) || waited > 180000) {
             if (then) then();
             return;
           }
@@ -826,7 +900,10 @@
       setItem(RATE_KEY, Math.max(0.6, Math.min(2, Math.round((rate() + cmd.by) * 100) / 100)));
       return speak(cmd.by > 0 ? "Mais rápido." : "Mais devagar.", listen);
     }
-    if (cmd.type === "explain") return speak(explanation(info), listen);
+    if (cmd.type === "explain") {
+      info.explained = true;
+      return speak(answered(info) ? joinSpeech(explanation(info), gradePrompt(info)) : explanation(info), listen);
+    }
     if (cmd.type === "choice") {
       show("reading", "Resposta: " + (info.kind === "ce" ? (cmd.v === "CERTO" ? "Certo" : "Errado") : "letra " + cmd.v));
       return info.choose(cmd.v);
@@ -849,6 +926,7 @@
     var n = parseInt(getItem(COUNT_KEY), 10) || 0;
     if (count) setItem(COUNT_KEY, ++n);
     var prompt = n <= 3;
+    info.explained = false; // read again from the start: the explanation is offered again
     var text = voice.side === "q" ? frontSpeech(info, prompt) : backSpeech(info, prompt);
     voice.fails = voice.silent = 0;
     speak(text, listen);

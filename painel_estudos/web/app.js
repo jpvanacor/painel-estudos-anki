@@ -2953,6 +2953,7 @@ Regência verbal`;
       ${buttons ? `<div class="actions" style="margin-top:12px">${buttons}</div>` : ""}
       <p class="note">Feito para a tela de estudo padrão do AnkiDroid. Na tela de estudo nova, que ainda é experimental, o cartão mostra se você acertou, a nota fica nos botões do próprio AnkiDroid e o Modo voz não aparece.</p>
       <p class="note">Para o Modo voz, o AnkiDroid precisa de permissão para o microfone (nas configurações do Android, em Apps, AnkiDroid, Permissões). Para estudar sem tocar na tela, ligue também a opção do AnkiDroid que mantém a tela ligada durante o estudo.</p>
+      <p class="note">A voz é a do motor de texto para fala padrão do Android. Para mudar a voz, troque o motor nas configurações do Android.</p>
     </section>`;
   }
 

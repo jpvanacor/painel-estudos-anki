@@ -49,9 +49,19 @@ function simLog() {
 class AnkiDroidJS {
   constructor(o) { simLog("init", o && o.version); }
   ok(v) { return Promise.resolve({ success: true, value: v }); }
-  ankiTtsSetLanguage(l) { simLog("ttsLang", l); return this.ok(2); }
+  // __ttsReadyAt: the voice engine starts only then (a slow engine); __ttsNoPt: it has no Portuguese
+  ready() { return Date.now() >= Number(sessionStorage.getItem("__ttsReadyAt") || 0); }
+  ankiTtsSetLanguage(l) {
+    simLog("ttsLang", l);
+    return this.ok(this.ready() && !sessionStorage.getItem("__ttsNoPt") ? 2 : -2);
+  }
   ankiTtsSetSpeechRate(r) { simLog("rate", Number(r)); return this.ok(0); }
-  ankiTtsSpeak(t, q) { simLog("say", t, q); window.__speakUntil = Date.now() + 300; return this.ok(0); }
+  ankiTtsSpeak(t, q) {
+    var on = this.ready();
+    simLog("say", t, q, on);
+    if (on) window.__speakUntil = Date.now() + 300;
+    return this.ok(on ? 0 : -1);
+  }
   ankiTtsIsSpeaking() { return this.ok(Date.now() < (window.__speakUntil || 0)); }
   ankiTtsStop() { window.__speakUntil = 0; return this.ok(true); }
   ankiSttSetLanguage(l) { simLog("sttLang", l); return this.ok(true); }
@@ -247,6 +257,65 @@ def main() -> None:
             out["eases"] = list(eases)
             results[name] = out
 
+        def on_back(name: str, answer: str) -> None:
+            page.goto(url(pages[name][0]))
+            reply([answer])
+            page.wait_for_url(url(pages[name][1]), timeout=5000)
+
+        def explica_sim(out):  # wrong; "sim" to "Quer que eu explique ou seguimos?", then "seguimos"
+            on_back("ce_errado", "certo")
+            page.wait_for_function("window.__listens >= 1", timeout=8000)
+            out["steps"].append(state())
+            reply(["sim"])
+            page.wait_for_function("window.__listens >= 1", timeout=8000)
+            page.screenshot(path=str(SHOTS / "voz_5_explicou.png"), full_page=True)
+            out["steps"].append(state())
+            reply(["seguimos"])
+            page.wait_for_timeout(300)
+
+        def seguimos_certo(out):  # right; "seguimos" gives Bom
+            on_back("ce_certo", "certo")
+            page.wait_for_function("window.__listens >= 1", timeout=8000)
+            page.screenshot(path=str(SHOTS / "voz_6_certo_ouvindo.png"))
+            out["steps"].append(state())
+            reply(["seguimos"])
+            page.wait_for_timeout(300)
+
+        def nao_certo(out):  # right; "não" to the question goes on (Bom)
+            on_back("ce_certo", "certo")
+            reply(["não"])
+            page.wait_for_timeout(300)
+
+        def nao_precisa(out):  # wrong; "não precisa explicar" goes on (De novo)
+            on_back("ce_errado", "certo")
+            reply(["não precisa explicar"])
+            page.wait_for_timeout(300)
+
+        def explica_depois_nao(out):  # right; "explica", then "não" means nothing after it, then "fácil"
+            on_back("ce_certo", "certo")
+            reply(["explica"])
+            reply(["não"])
+            reply(["fácil"])
+            page.wait_for_timeout(300)
+
+        def lento(out):  # a voice engine that starts only after 4 s: the card is read once it starts
+            page.evaluate("sessionStorage.setItem('__ttsReadyAt', String(Date.now() + 4000))")
+            page.goto(url(pages["ce_certo"][0]))
+            page.wait_for_function("window.__listens >= 1", timeout=12000)
+            out["steps"].append(state())
+            reply(["parar"])
+            page.wait_for_timeout(300)
+            page.evaluate("sessionStorage.removeItem('__ttsReadyAt'); sessionStorage.setItem('painelEstudosVoz', '1')")
+
+        def sem_portugues(out):  # an engine without Portuguese: it reads, and the bar says why it sounds odd
+            page.evaluate("sessionStorage.setItem('__ttsNoPt', '1')")
+            page.goto(url(pages["ce_certo"][0]))
+            page.wait_for_function("document.querySelector('.pe-voz-msg').textContent.indexOf('Sem voz') >= 0", timeout=8000)
+            out["steps"].append(state())
+            reply(["parar"])
+            page.wait_for_timeout(300)
+            page.evaluate("sessionStorage.removeItem('__ttsNoPt'); sessionStorage.setItem('painelEstudosVoz', '1')")
+
         def ce_errado(out):  # turned on with the button; "certo" is wrong here; then "continuar"
             page.goto(url(pages["ce_errado"][0]))
             page.wait_for_load_state("load")
@@ -359,6 +428,13 @@ def main() -> None:
         voice_run("voz_mc", mc)
         voice_run("voz_basico", basico)
         voice_run("voz_omissao", omissao)
+        voice_run("voz_explica_sim", explica_sim)
+        voice_run("voz_seguimos_certo", seguimos_certo)
+        voice_run("voz_nao_certo", nao_certo)
+        voice_run("voz_nao_precisa", nao_precisa)
+        voice_run("voz_explica_depois_nao", explica_depois_nao)
+        voice_run("voz_lento", lento)
+        voice_run("voz_sem_portugues", sem_portugues)
         voice_run("voz_nao_entendi", nao_entendi)
         voice_run("voz_silencio", silencio)
         voice_run("voz_ritmo_parar", ritmo_parar)
